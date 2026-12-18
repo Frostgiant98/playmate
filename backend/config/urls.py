@@ -5,4 +5,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('apps.core.urls')),
     path('api/games/', include('apps.games.urls')),
+    path('api/players/', include('apps.players.urls')),
+    path('api/rooms/', include('apps.rooms.urls')),
 ]

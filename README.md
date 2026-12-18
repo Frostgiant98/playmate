@@ -139,3 +139,32 @@ vercel deploy
 ```
 
 > **Note on WebSockets:** On Vercel Fluid Compute, WebSocket connections are bound to the function's `maxDuration` limit (300s default on Hobby; configurable higher on Pro/Enterprise). `frontend/src/services/ws.ts` (`ReconnectingSocket`) automatically reconnects with exponential backoff so rooms recover transparently without relying on in-process memory.
+
+## Phase 1A API & WebSocket Reference
+
+### Guest Identity
+
+- **`POST /api/players/guest/`**
+  - **Create guest**: Send `{}` or `{"nickname": "Ada"}` with no token header. Returns `201 Created` with `{"token": "<raw_token>", "player": {"id", "nickname", "created_at"}}`. Only the SHA-256 hash of `token` is stored in the database; the raw token is returned once.
+  - **Retrieve guest**: Send `Authorization: Bearer <token>` (or `X-Guest-Token: <token>`). Returns `200 OK` with `{"player": ...}`, or `401 Unauthorized` if invalid.
+
+### Rooms
+
+- **`POST /api/rooms/`** *(Requires guest token)*
+  - Body: `{"game": "tic-tac-toe"}` (must match a registered game slug).
+  - Returns `201 Created` with `{"room": {"invite_code", "game", "status", "players", "player_count", "max_players", "is_full", "created_at", "last_activity_at", "expires_at"}}`.
+- **`GET /api/rooms/{invite_code}/`**
+  - Returns `200 OK` with public room metadata (`404` if missing, `410` if expired).
+- **`POST /api/rooms/{invite_code}/join/`** *(Requires guest token)*
+  - Assigns the authenticated guest to slot 2 if available (`200 OK`, status becomes `active`).
+  - Idempotent if the guest is already in the room (`200 OK`); returns `409 Conflict` (`room_full`) if two other players already occupy the room, `404` if missing, and `410` if expired.
+
+### WebSocket Room Connection
+
+- **Route**: `/ws/rooms/{invite_code}/`
+- **Authentication**: Pass the guest token via `?token=<raw_token>` query parameter (or `Authorization: Bearer <raw_token>` / `X-Guest-Token` header).
+- **Authorization**: Connection is rejected if the token is missing/invalid (`4401`), the room does not exist (`4404`), the room is expired (`4410`), or the guest is not a member of the room (`4403`).
+- **Events**:
+  - Client -> Server: `{"type": "ping"}` → Server -> Client: `{"type": "pong"}`
+  - Server -> Other room member: `{"type": "player.connected", "player": {"id", "nickname"}}` and `{"type": "player.disconnected", "player": {"id", "nickname"}}`
+  - Arbitrary client messages are rejected (`{"type": "error", "error": "unsupported_message"}`) and never broadcast.
