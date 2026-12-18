@@ -97,3 +97,45 @@ To create a production build:
 cd frontend
 npm run build
 ```
+
+## Deployment & Environments (GitHub + Vercel)
+
+Playmate deploys both the Vite frontend and the Django ASGI backend (`config.asgi:application`) on Vercel using [Vercel Services](vercel.json):
+
+- `/api/*` and `/ws/*` route to the `backend` service (`backend/`, Django ASGI).
+- All other routes serve the `frontend` Vite SPA with [frontend/vercel.json](frontend/vercel.json) handling deep-link fallback (e.g., `/room/<invite_code>`).
+
+### Environment Strategy
+
+Maintain isolated secrets, PostgreSQL databases, and Redis instances per environment in Vercel Project Settings:
+
+| Environment | Git Branch / Trigger | Purpose |
+| --- | --- | --- |
+| **Local** | Working tree (`.env`) | Local development & `vercel dev` simulation |
+| **Preview** | Pull Requests / feature branches | Automatic preview deployments per PR |
+| **Alpha** | `alpha` branch (Vercel Custom Environment) | Dedicated live alpha testing with real users |
+| **Production** | `main` branch | Live production deployment |
+
+Required Vercel environment variables for Preview, Alpha, and Production:
+- `DJANGO_SECRET_KEY` (unique per environment)
+- `DJANGO_DEBUG=False`
+- `DATABASE_URL` (managed PostgreSQL connection string)
+- `REDIS_URL` (managed Redis connection string for Channels)
+
+### Vercel CLI Workflow
+
+```powershell
+# Link local repository to your Vercel project
+vercel link
+
+# Pull environment variables for local simulation
+vercel env pull .env.local
+
+# Run full monorepo locally through Vercel's routing layer
+vercel dev
+
+# Trigger a manual preview deployment
+vercel deploy
+```
+
+> **Note on WebSockets:** On Vercel Fluid Compute, WebSocket connections are bound to the function's `maxDuration` limit (300s default on Hobby; configurable higher on Pro/Enterprise). `frontend/src/services/ws.ts` (`ReconnectingSocket`) automatically reconnects with exponential backoff so rooms recover transparently without relying on in-process memory.

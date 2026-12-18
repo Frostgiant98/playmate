@@ -31,7 +31,8 @@ def _get_list(name: str, default: list[str] | None = None) -> list[str]:
     return [item.strip() for item in value.split(',') if item.strip()]
 
 
-DEBUG = _get_bool('DJANGO_DEBUG', default=True)
+IS_VERCEL = os.getenv('VERCEL') == '1'
+DEBUG = _get_bool('DJANGO_DEBUG', default=not IS_VERCEL)
 
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
@@ -40,10 +41,25 @@ if not SECRET_KEY:
     else:
         raise RuntimeError('DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is False.')
 
-ALLOWED_HOSTS = _get_list('DJANGO_ALLOWED_HOSTS', ['localhost', '127.0.0.1'])
-CSRF_TRUSTED_ORIGINS = _get_list(
-    'DJANGO_CSRF_TRUSTED_ORIGINS',
-    ['http://localhost:5173', 'http://127.0.0.1:5173'],
+_vercel_hosts = [
+    host.strip()
+    for var in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL')
+    if (host := os.getenv(var))
+]
+
+ALLOWED_HOSTS = list(
+    dict.fromkeys(
+        _get_list('DJANGO_ALLOWED_HOSTS', ['localhost', '127.0.0.1']) + _vercel_hosts
+    )
+)
+CSRF_TRUSTED_ORIGINS = list(
+    dict.fromkeys(
+        _get_list(
+            'DJANGO_CSRF_TRUSTED_ORIGINS',
+            ['http://localhost:5173', 'http://127.0.0.1:5173'],
+        )
+        + [f'https://{host}' for host in _vercel_hosts]
+    )
 )
 
 
