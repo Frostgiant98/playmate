@@ -1,2 +1,15 @@
+[project]
+name = "playmate-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "Django>=5.1,<6.0",
+    "channels[daphne]>=4.1",
+    "channels-redis>=4.2",
+    "psycopg[binary]>=3.2",
+    "redis>=5.0",
+    "python-dotenv>=1.0",
+]
+
 [tool.vercel]
 entrypoint = "config.asgi:application"
