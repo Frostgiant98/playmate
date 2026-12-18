@@ -58,7 +58,7 @@ On Windows PowerShell:
 Copy-Item .env.example .env
 ```
 
-Ensure PostgreSQL has a database and user matching `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, and that Redis is running at `REDIS_URL`.
+Ensure PostgreSQL is accessible via `DATABASE_URL` (or `POSTGRES_*` variables) and Redis is running at `REDIS_URL`.
 
 ### 2. Backend Setup (Django + Channels)
 

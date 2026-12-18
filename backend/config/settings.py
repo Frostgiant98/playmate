@@ -4,6 +4,7 @@ Django settings for Playmate backend.
 
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
 
@@ -97,8 +98,27 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Database (PostgreSQL)
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
+def _postgres_config_from_env() -> dict:
+    database_url = os.getenv('DATABASE_URL')
+    if database_url:
+        parsed = urlparse(database_url)
+        if parsed.scheme not in {'postgres', 'postgresql'}:
+            raise ValueError(f'Unsupported DATABASE_URL scheme: {parsed.scheme}')
+
+        config: dict = {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': unquote(parsed.path.lstrip('/')),
+            'USER': unquote(parsed.username or ''),
+            'PASSWORD': unquote(parsed.password or ''),
+            'HOST': parsed.hostname or 'localhost',
+            'PORT': str(parsed.port or 5432),
+        }
+        options = {k: v[-1] for k, v in parse_qs(parsed.query).items() if v}
+        if options:
+            config['OPTIONS'] = options
+        return config
+
+    return {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': os.getenv('POSTGRES_DB', 'playmate'),
         'USER': os.getenv('POSTGRES_USER', 'playmate'),
@@ -106,6 +126,10 @@ DATABASES = {
         'HOST': os.getenv('POSTGRES_HOST', 'localhost'),
         'PORT': os.getenv('POSTGRES_PORT', '5432'),
     }
+
+
+DATABASES = {
+    'default': _postgres_config_from_env(),
 }
 
 
