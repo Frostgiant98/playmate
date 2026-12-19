@@ -16,6 +16,7 @@ export interface ReconnectingSocketOptions {
   onMessage?: (data: unknown) => void;
   onReconnecting?: (attempt: number, delayMs: number) => void;
   onClose?: (event: CloseEvent) => void;
+  shouldReconnect?: (event: CloseEvent) => boolean;
   maxRetries?: number;
   baseDelayMs?: number;
   maxDelayMs?: number;
@@ -73,7 +74,11 @@ export class ReconnectingSocket {
       this.socket = null;
       this.options.onClose?.(event);
 
-      if (this.manuallyClosed || this.attempt >= this.options.maxRetries) {
+      if (
+        this.manuallyClosed ||
+        this.attempt >= this.options.maxRetries ||
+        (this.options.shouldReconnect && !this.options.shouldReconnect(event))
+      ) {
         return;
       }
 

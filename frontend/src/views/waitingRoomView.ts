@@ -1,0 +1,249 @@
+import { getGameManifest } from '../games/registry';
+import {
+  RoomSessionController,
+  type ConnectionStatus,
+  type RoomSessionSnapshot,
+} from '../rooms/roomState';
+import {
+  buildInviteUrl,
+  buildWhatsAppShareUrl,
+  copyInviteLink,
+  shareInviteLink,
+} from '../rooms/share';
+import { ApiError, fetchRoom } from '../services/api';
+import { ensureGuestIdentity } from '../services/guest';
+import { escapeHtml } from '../utils/html';
+
+export function renderWaitingRoomView(
+  container: HTMLElement,
+  inviteCode: string,
+): () => void {
+  let cancelled = false;
+  let controller: RoomSessionController | null = null;
+  let unsubscribe: (() => void) | null = null;
+
+  container.innerHTML = `
+    <section class="card">
+      <p class="muted">Connecting to room...</p>
+    </section>
+  `;
+
+  void (async () => {
+    try {
+      const [guest, roomRes] = await Promise.all([
+        ensureGuestIdentity(),
+        fetchRoom(inviteCode),
+      ]);
+
+      if (cancelled) return;
+
+      const room = roomRes.room;
+      const isMember = room.players.some((p) => p.id === guest.player.id);
+      if (!isMember) {
+        container.innerHTML = `
+          <section class="card stack">
+            <h2>Join Required</h2>
+            <p>You haven't joined this room yet.</p>
+            <div class="actions">
+              <a class="btn" href="/g/${encodeURIComponent(inviteCode)}" data-link>
+                Open Invitation
+              </a>
+              <a class="btn btn-secondary" href="/" data-link>Home</a>
+            </div>
+          </section>
+        `;
+        return;
+      }
+
+      controller = new RoomSessionController(
+        inviteCode,
+        guest.player.id,
+        guest.token,
+        room,
+      );
+
+      unsubscribe = controller.subscribe((snapshot) => {
+        if (!cancelled) {
+          renderRoomSnapshot(container, snapshot, guest.player.id);
+        }
+      });
+
+      await controller.start();
+    } catch (err) {
+      if (cancelled) return;
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to connect to this room. Please check your connection.';
+      container.innerHTML = `
+        <section class="card stack">
+          <h2>Room Unavailable</h2>
+          <p>${escapeHtml(message)}</p>
+          <a class="btn" href="/" data-link>Back to Home</a>
+        </section>
+      `;
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+    unsubscribe?.();
+    controller?.destroy();
+  };
+}
+
+function renderRoomSnapshot(
+  container: HTMLElement,
+  snapshot: RoomSessionSnapshot,
+  currentPlayerId: string,
+): void {
+  const { room, connectionStatus, connectedPlayerIds, reconnectAttempt, error } =
+    snapshot;
+
+  if (error || !room) {
+    container.innerHTML = `
+      <section class="card stack">
+        <h2>Connection Issue</h2>
+        <p>${escapeHtml(error ?? 'Room state unavailable.')}</p>
+        <a class="btn" href="/" data-link>Back to Home</a>
+      </section>
+    `;
+    return;
+  }
+
+  const manifest = getGameManifest(room.game);
+  const gameName = manifest ? manifest.name : room.game;
+  const inviteUrl = buildInviteUrl(room.invite_code);
+  const waUrl = buildWhatsAppShareUrl(gameName, inviteUrl);
+
+  const playerOne = room.players.find((p) => p.slot === 1);
+  const playerTwo = room.players.find((p) => p.slot === 2);
+  const bothJoined = Boolean(playerOne && playerTwo);
+  const bothConnected =
+    bothJoined &&
+    connectedPlayerIds.has(playerOne!.id) &&
+    connectedPlayerIds.has(playerTwo!.id);
+
+  const statusHeadline = !bothJoined
+    ? 'Waiting for opponent to join...'
+    : bothConnected
+      ? 'Both players connected. Ready to play!'
+      : 'Waiting for both players to be connected...';
+
+  container.innerHTML = `
+    <div class="stack">
+      <section class="card stack">
+        <div class="row-between">
+          <div>
+            <span class="badge">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
+            <h2 class="title-lg">${escapeHtml(gameName)}</h2>
+          </div>
+          ${renderConnectionBadge(connectionStatus, reconnectAttempt)}
+        </div>
+        <p class="status-banner ${bothConnected ? 'status-ready' : ''}">
+          ${escapeHtml(statusHeadline)}
+        </p>
+      </section>
+
+      <section class="card stack">
+        <h3>Players (${room.player_count}/2)</h3>
+        <div class="player-list">
+          ${renderPlayerSlot(1, playerOne, currentPlayerId, connectedPlayerIds, connectionStatus)}
+          ${renderPlayerSlot(2, playerTwo, currentPlayerId, connectedPlayerIds, connectionStatus)}
+        </div>
+      </section>
+
+      <section class="card stack">
+        <h3>Invite a Friend</h3>
+        <p class="muted">Share this link. Anyone who opens it can join immediately.</p>
+        <div class="invite-box">
+          <code class="invite-url">${escapeHtml(inviteUrl)}</code>
+        </div>
+        <div class="actions">
+          <button id="copy-invite-btn" type="button" class="btn">Copy Link</button>
+          <button id="share-invite-btn" type="button" class="btn btn-secondary">Share</button>
+          <a
+            class="btn btn-secondary"
+            href="${escapeHtml(waUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >WhatsApp</a>
+        </div>
+        <p id="copy-feedback" class="muted" hidden></p>
+      </section>
+    </div>
+  `;
+
+  const copyBtn = container.querySelector<HTMLButtonElement>('#copy-invite-btn');
+  const shareBtn = container.querySelector<HTMLButtonElement>('#share-invite-btn');
+  const feedbackEl = container.querySelector<HTMLParagraphElement>('#copy-feedback');
+
+  copyBtn?.addEventListener('click', async () => {
+    const copied = await copyInviteLink(inviteUrl);
+    if (feedbackEl) {
+      feedbackEl.textContent = copied
+        ? 'Invitation link copied to clipboard.'
+        : 'Copy failed. Select and copy the link above.';
+      feedbackEl.hidden = false;
+    }
+  });
+
+  shareBtn?.addEventListener('click', async () => {
+    await shareInviteLink(gameName, inviteUrl);
+  });
+}
+
+function renderConnectionBadge(
+  status: ConnectionStatus,
+  attempt: number,
+): string {
+  switch (status) {
+    case 'connected':
+      return `<span class="badge badge-ok">Live</span>`;
+    case 'reconnecting':
+      return `<span class="badge badge-warn">Reconnecting (${attempt})...</span>`;
+    case 'connecting':
+      return `<span class="badge">Connecting...</span>`;
+    default:
+      return `<span class="badge badge-err">Offline</span>`;
+  }
+}
+
+function renderPlayerSlot(
+  slot: 1 | 2,
+  player: { id: string; nickname: string } | undefined,
+  currentPlayerId: string,
+  connectedPlayerIds: ReadonlySet<string>,
+  ownStatus: ConnectionStatus,
+): string {
+  if (!player) {
+    return `
+      <div class="player-row player-empty">
+        <span>Slot ${slot} · Waiting for player...</span>
+        <span class="badge">Waiting</span>
+      </div>
+    `;
+  }
+
+  const isSelf = player.id === currentPlayerId;
+  const isConnected = isSelf
+    ? ownStatus === 'connected'
+    : connectedPlayerIds.has(player.id);
+
+  const presenceLabel = isConnected
+    ? 'Connected'
+    : isSelf
+      ? 'Reconnecting'
+      : 'Joined (offline)';
+  const presenceClass = isConnected ? 'badge-ok' : 'badge-warn';
+
+  return `
+    <div class="player-row">
+      <span>
+        <strong>${escapeHtml(player.nickname)}</strong>
+        ${isSelf ? '<span class="muted"> (You)</span>' : ''}
+      </span>
+      <span class="badge ${presenceClass}">${presenceLabel}</span>
+    </div>
+  `;
+}
