@@ -265,3 +265,102 @@ body {
   margin: 0 0 0.75rem;
   color: var(--muted);
 }
+
+/* Tic Tac Toe */
+.ttt-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.6rem;
+}
+
+.ttt-player {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.ttt-player-active {
+  border-color: var(--accent);
+}
+
+.ttt-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.ttt-badge-x {
+  background: rgba(99, 102, 241, 0.2);
+  color: #818cf8;
+}
+
+.ttt-badge-o {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+
+.ttt-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 340px;
+  margin: 0.25rem auto;
+}
+
+.ttt-cell {
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  padding: 0.65rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ttt-cell:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.ttt-cell:disabled {
+  cursor: default;
+}
+
+.ttt-cell-last {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+.ttt-cell-win {
+  border-color: var(--ok);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.ttt-mark {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.ttt-x {
+  stroke: #818cf8;
+}
+
+.ttt-o {
+  stroke: #4ade80;
+}

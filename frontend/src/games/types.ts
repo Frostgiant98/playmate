@@ -1,3 +1,5 @@
+import type { RoomData } from '../services/api';
+
 export type GameMode = 'realtime' | 'turn-based';
 
 export interface GameManifest {
@@ -9,12 +11,23 @@ export interface GameManifest {
 
 export interface GameContext {
   inviteCode?: string;
-  sendMove?: (move: unknown) => void;
+  playerId?: string;
+  room?: RoomData;
+  gameState?: Record<string, unknown> | null;
+  connectedPlayerIds?: ReadonlySet<string>;
+  connectionStatus?: string;
+  actionError?: string | null;
+  rematchNotice?: string | null;
+  sendMove?: (move: Record<string, unknown>) => void;
+  requestRematch?: () => void;
+  acceptRematch?: () => void;
+  declineRematch?: () => void;
 }
 
 export interface GameModule {
   manifest: GameManifest;
   mount(container: HTMLElement, context: GameContext): void;
+  update?(context: GameContext): void;
   unmount(): void;
 }
 

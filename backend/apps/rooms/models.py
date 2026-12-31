@@ -62,6 +62,14 @@ class Room(models.Model):
         choices=Status.choices,
         default=Status.WAITING,
     )
+    game_state = models.JSONField(default=dict, blank=True)
+    rematch_requested_by = models.ForeignKey(
+        'players.GuestPlayer',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='rematch_requests',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     last_activity_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField(default=default_room_expiration)
@@ -117,6 +125,14 @@ class Room(models.Model):
             'player_count': len(players),
             'max_players': 2,
             'is_full': len(players) >= 2,
+            'game_state': self.game_state or None,
+            'rematch': {
+                'requested_by': (
+                    str(self.rematch_requested_by_id)
+                    if self.rematch_requested_by_id
+                    else None
+                ),
+            },
             'created_at': self.created_at.isoformat(),
             'last_activity_at': self.last_activity_at.isoformat(),
             'expires_at': self.expires_at.isoformat(),

@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 from .base import BaseGameEngine, GameMetadata
+from .tic_tac_toe import TicTacToeEngine
 
 
 class _StubGameEngine(BaseGameEngine):
@@ -10,13 +11,7 @@ class _StubGameEngine(BaseGameEngine):
         self.metadata = metadata
 
 
-INITIAL_GAMES: tuple[GameMetadata, ...] = (
-    GameMetadata(
-        slug='tic-tac-toe',
-        name='Tic Tac Toe',
-        description='Classic 3x3 grid duel.',
-        mode='turn-based',
-    ),
+STUB_GAMES: tuple[GameMetadata, ...] = (
     GameMetadata(
         slug='rock-paper-scissors',
         name='Rock Paper Scissors',
@@ -55,5 +50,6 @@ class GameRegistry:
 
 
 registry = GameRegistry()
-for _game_meta in INITIAL_GAMES:
+registry.register(TicTacToeEngine())
+for _game_meta in STUB_GAMES:
     registry.register(_StubGameEngine(_game_meta))

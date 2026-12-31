@@ -16,6 +16,9 @@ export interface RoomSessionSnapshot {
   reconnectAttempt: number;
   lastPongAt: number | null;
   error: string | null;
+  actionError: string | null;
+  rematchNotice: string | null;
+  pendingMoveCount: number | null;
 }
 
 type StateListener = (snapshot: RoomSessionSnapshot) => void;
@@ -39,8 +42,16 @@ export class RoomSessionController {
   private reconnectAttempt = 0;
   private lastPongAt: number | null = null;
   private error: string | null = null;
+  private actionError: string | null = null;
+  private rematchNotice: string | null = null;
+  private pendingMoveCount: number | null = null;
 
-  constructor(inviteCode: string, playerId: string, token: string, initialRoom?: RoomData) {
+  constructor(
+    inviteCode: string,
+    playerId: string,
+    token: string,
+    initialRoom?: RoomData,
+  ) {
     this.inviteCode = inviteCode;
     this.playerId = playerId;
     this.token = token;
@@ -66,6 +77,9 @@ export class RoomSessionController {
       reconnectAttempt: this.reconnectAttempt,
       lastPongAt: this.lastPongAt,
       error: this.error,
+      actionError: this.actionError,
+      rematchNotice: this.rematchNotice,
+      pendingMoveCount: this.pendingMoveCount,
     };
   }
 
@@ -82,6 +96,8 @@ export class RoomSessionController {
       onOpen: (isReconnect) => {
         this.connectionStatus = 'connected';
         this.reconnectAttempt = 0;
+        this.pendingMoveCount = null;
+        this.actionError = null;
         this.connectedPlayerIds.add(this.playerId);
         this.startPingLoop();
         this.emit();
@@ -97,11 +113,13 @@ export class RoomSessionController {
         this.stopPingLoop();
         this.connectionStatus = 'reconnecting';
         this.reconnectAttempt = attempt;
+        this.pendingMoveCount = null;
         this.connectedPlayerIds.delete(this.playerId);
         this.emit();
       },
       onClose: (event) => {
         this.stopPingLoop();
+        this.pendingMoveCount = null;
         this.connectedPlayerIds.delete(this.playerId);
         if (FATAL_CLOSE_CODES.has(event.code)) {
           this.connectionStatus = 'error';
@@ -139,6 +157,64 @@ export class RoomSessionController {
     this.socket?.sendJson({ type: 'ping' });
   }
 
+  sendMove(move: Record<string, unknown>): void {
+    if (this.connectionStatus !== 'connected') {
+      this.actionError = 'Reconnecting… please wait a moment.';
+      this.emit();
+      return;
+    }
+
+    const gameState = this.room?.game_state;
+    const currentMoveCount =
+      gameState && typeof gameState.move_count === 'number'
+        ? gameState.move_count
+        : null;
+
+    if (
+      currentMoveCount !== null &&
+      this.pendingMoveCount === currentMoveCount
+    ) {
+      return;
+    }
+
+    this.actionError = null;
+    if (currentMoveCount !== null) {
+      this.pendingMoveCount = currentMoveCount;
+    }
+
+    const sent = this.socket?.sendJson({
+      type: 'game.move',
+      round: gameState?.round,
+      move_number: currentMoveCount ?? undefined,
+      ...move,
+    });
+    if (!sent) {
+      this.pendingMoveCount = null;
+      this.actionError = 'Not connected to room.';
+    }
+    this.emit();
+  }
+
+  requestRematch(): void {
+    const round = this.room?.game_state?.round;
+    this.actionError = null;
+    this.rematchNotice = null;
+    this.socket?.sendJson({ type: 'rematch.requested', round });
+  }
+
+  acceptRematch(): void {
+    const round = this.room?.game_state?.round;
+    this.actionError = null;
+    this.rematchNotice = null;
+    this.socket?.sendJson({ type: 'rematch.accepted', round });
+  }
+
+  declineRematch(): void {
+    const round = this.room?.game_state?.round;
+    this.actionError = null;
+    this.socket?.sendJson({ type: 'rematch.declined', round });
+  }
+
   destroy(): void {
     this.destroyed = true;
     this.stopPingLoop();
@@ -158,7 +234,23 @@ export class RoomSessionController {
       return;
     }
 
-    if (type === 'player.connected' && msg.player && typeof msg.player === 'object') {
+    if (type === 'error') {
+      this.pendingMoveCount = null;
+      this.actionError =
+        typeof msg.detail === 'string'
+          ? msg.detail
+          : typeof msg.error === 'string'
+            ? msg.error
+            : 'Action could not be completed.';
+      this.emit();
+      return;
+    }
+
+    if (
+      type === 'player.connected' &&
+      msg.player &&
+      typeof msg.player === 'object'
+    ) {
       const player = msg.player as { id?: string };
       if (player.id) {
         this.connectedPlayerIds.add(player.id);
@@ -168,13 +260,83 @@ export class RoomSessionController {
       return;
     }
 
-    if (type === 'player.disconnected' && msg.player && typeof msg.player === 'object') {
+    if (
+      type === 'player.disconnected' &&
+      msg.player &&
+      typeof msg.player === 'object'
+    ) {
       const player = msg.player as { id?: string };
       if (player.id) {
         this.connectedPlayerIds.delete(player.id);
         this.emit();
       }
+      return;
     }
+
+    if (
+      type === 'game.started' ||
+      type === 'game.state' ||
+      type === 'game.updated' ||
+      type === 'game.completed'
+    ) {
+      this.pendingMoveCount = null;
+      this.actionError = null;
+      if (type === 'game.started') {
+        this.rematchNotice = null;
+      }
+      this.applyRoomPayload(msg);
+      return;
+    }
+
+    if (type === 'rematch.requested') {
+      this.applyRoomPayload(msg);
+      const requester = msg.requested_by as { id?: string; nickname?: string } | undefined;
+      if (requester?.id === this.playerId) {
+        this.rematchNotice = 'Rematch requested. Waiting for opponent…';
+      } else {
+        this.rematchNotice = `${requester?.nickname ?? 'Opponent'} wants a rematch!`;
+      }
+      this.emit();
+      return;
+    }
+
+    if (type === 'rematch.accepted') {
+      this.pendingMoveCount = null;
+      this.actionError = null;
+      this.rematchNotice = null;
+      this.applyRoomPayload(msg);
+      return;
+    }
+
+    if (type === 'rematch.declined') {
+      this.applyRoomPayload(msg);
+      const decliner = msg.declined_by as { id?: string; nickname?: string } | undefined;
+      this.rematchNotice =
+        decliner?.id === this.playerId
+          ? 'You declined the rematch.'
+          : `${decliner?.nickname ?? 'Opponent'} declined the rematch.`;
+      this.emit();
+    }
+  }
+
+  private applyRoomPayload(msg: Record<string, unknown>): void {
+    if (Array.isArray(msg.connected_players)) {
+      this.connectedPlayerIds = new Set(
+        msg.connected_players.filter((id): id is string => typeof id === 'string'),
+      );
+      this.connectedPlayerIds.add(this.playerId);
+    }
+
+    if (msg.room && typeof msg.room === 'object') {
+      this.room = msg.room as RoomData;
+      saveRecentRoom(this.room);
+    } else if (this.room && msg.game_state && typeof msg.game_state === 'object') {
+      this.room = {
+        ...this.room,
+        game_state: msg.game_state as Record<string, unknown>,
+      };
+    }
+    this.emit();
   }
 
   private startPingLoop(): void {

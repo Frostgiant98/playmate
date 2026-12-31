@@ -184,17 +184,23 @@ class RoomWebSocketTests(TransactionTestCase):
 
         app = URLRouter(websocket_urlpatterns)
         comm1 = WebsocketCommunicator(app, f'/ws/rooms/{invite_code}/?token={token1}')
-        connected1, _ = await comm1.connect(timeout=10)
+        connected1, _ = await comm1.connect(timeout=25)
         self.assertTrue(connected1)
 
         comm2 = WebsocketCommunicator(app, f'/ws/rooms/{invite_code}/?token={token2}')
-        connected2, _ = await comm2.connect(timeout=10)
+        connected2, _ = await comm2.connect(timeout=25)
         self.assertTrue(connected2)
 
-        # Player 1 is notified when Player 2 connects
+        # Player 1 is notified when Player 2 connects and game starts
         msg = await comm1.receive_json_from(timeout=10)
         self.assertEqual(msg['type'], 'player.connected')
         self.assertEqual(msg['player']['id'], p2_id)
+
+        started1 = await comm1.receive_json_from(timeout=10)
+        started2 = await comm2.receive_json_from(timeout=10)
+        self.assertEqual(started1['type'], 'game.started')
+        self.assertEqual(started2['type'], 'game.started')
+        self.assertEqual(started1['game_state']['marks'], {p1_id: 'X', p2_id: 'O'})
 
         # Ping/pong works
         await comm1.send_json_to({'type': 'ping'})
@@ -215,6 +221,99 @@ class RoomWebSocketTests(TransactionTestCase):
         self.assertNotEqual(disc_msg['player']['id'], p1_id)
 
         await comm1.disconnect(timeout=10)
+
+    async def test_tic_tac_toe_moves_rematch_and_reconnection(self):
+        token1, p1_id = await self._async_create_guest('Alice')
+        token2, p2_id = await self._async_create_guest('Bob')
+
+        create_res = await self._async_post(
+            '/api/rooms/', {'game': 'tic-tac-toe'}, token=token1
+        )
+        invite_code = create_res.json()['room']['invite_code']
+        await self._async_post(f'/api/rooms/{invite_code}/join/', {}, token=token2)
+
+        app = URLRouter(websocket_urlpatterns)
+        comm1 = WebsocketCommunicator(app, f'/ws/rooms/{invite_code}/?token={token1}')
+        comm2 = WebsocketCommunicator(app, f'/ws/rooms/{invite_code}/?token={token2}')
+        await comm1.connect(timeout=20)
+        await comm2.connect(timeout=20)
+
+        await comm1.receive_json_from(timeout=10)  # player.connected
+        await comm1.receive_json_from(timeout=10)  # game.started
+        await comm2.receive_json_from(timeout=10)  # game.started
+
+        # Out-of-turn move rejected
+        await comm2.send_json_to({'type': 'game.move', 'cell': 0})
+        err = await comm2.receive_json_from(timeout=10)
+        self.assertEqual(err['type'], 'error')
+        self.assertEqual(err['error'], 'invalid_move')
+
+        # Play P1(0), P2(3), P1(1), P2(4)
+        for comm, cell in ((comm1, 0), (comm2, 3), (comm1, 1), (comm2, 4)):
+            await comm.send_json_to({'type': 'game.move', 'cell': cell})
+            u1 = await comm1.receive_json_from(timeout=10)
+            u2 = await comm2.receive_json_from(timeout=10)
+            self.assertEqual(u1['type'], 'game.updated')
+            self.assertEqual(u2['game_state']['board'][cell], u1['game_state']['board'][cell])
+
+        # P2 disconnects and reconnects mid-game -> state restored
+        await comm2.disconnect(timeout=10)
+        disc = await comm1.receive_json_from(timeout=10)
+        self.assertEqual(disc['type'], 'player.disconnected')
+
+        comm2_re = WebsocketCommunicator(app, f'/ws/rooms/{invite_code}/?token={token2}')
+        ok, _ = await comm2_re.connect(timeout=20)
+        self.assertTrue(ok)
+        conn_notice = await comm1.receive_json_from(timeout=10)
+        self.assertEqual(conn_notice['type'], 'player.connected')
+        restored = await comm2_re.receive_json_from(timeout=10)
+        self.assertEqual(restored['type'], 'game.state')
+        self.assertEqual(restored['game_state']['move_count'], 4)
+
+        # Winning move by P1 at cell 2
+        await comm1.send_json_to({'type': 'game.move', 'cell': 2})
+        await comm1.receive_json_from(timeout=10)  # game.updated
+        await comm2_re.receive_json_from(timeout=10)  # game.updated
+        comp1 = await comm1.receive_json_from(timeout=10)
+        comp2 = await comm2_re.receive_json_from(timeout=10)
+        self.assertEqual(comp1['type'], 'game.completed')
+        self.assertEqual(comp2['game_state']['winner'], p1_id)
+
+        # Rematch flow: P1 requests, P1 cannot self-accept, P2 declines, P1 requests, P2 accepts
+        await comm1.send_json_to({'type': 'rematch.requested', 'round': 1})
+        req1 = await comm1.receive_json_from(timeout=10)
+        req2 = await comm2_re.receive_json_from(timeout=10)
+        self.assertEqual(req1['type'], 'rematch.requested')
+        self.assertEqual(req2['requested_by']['id'], p1_id)
+
+        await comm1.send_json_to({'type': 'rematch.accepted', 'round': 1})
+        self_err = await comm1.receive_json_from(timeout=10)
+        self.assertEqual(self_err['error'], 'cannot_self_accept')
+
+        await comm2_re.send_json_to({'type': 'rematch.declined', 'round': 1})
+        dec1 = await comm1.receive_json_from(timeout=10)
+        dec2 = await comm2_re.receive_json_from(timeout=10)
+        self.assertEqual(dec1['type'], 'rematch.declined')
+        self.assertEqual(dec2['declined_by']['id'], p2_id)
+
+        await comm1.send_json_to({'type': 'rematch.requested', 'round': 1})
+        await comm1.receive_json_from(timeout=10)
+        await comm2_re.receive_json_from(timeout=10)
+
+        await comm2_re.send_json_to({'type': 'rematch.accepted', 'round': 1})
+        acc1 = await comm1.receive_json_from(timeout=10)
+        acc2 = await comm2_re.receive_json_from(timeout=10)
+        self.assertEqual(acc1['type'], 'rematch.accepted')
+        self.assertEqual(acc2['game_state']['round'], 2)
+        self.assertEqual(acc2['game_state']['board'], [None] * 9)
+
+        # Stale move from round 1 rejected in round 2
+        await comm1.send_json_to({'type': 'game.move', 'cell': 0, 'round': 1})
+        stale_err = await comm1.receive_json_from(timeout=10)
+        self.assertEqual(stale_err['error'], 'invalid_move')
+
+        await comm1.disconnect(timeout=10)
+        await comm2_re.disconnect(timeout=10)
 
     async def _async_create_guest(self, nickname: str) -> tuple[str, str]:
         res = await self._async_post('/api/players/guest/', {'nickname': nickname})

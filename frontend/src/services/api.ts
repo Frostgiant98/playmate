@@ -32,6 +32,8 @@ export interface RoomData {
   player_count: number;
   max_players: number;
   is_full: boolean;
+  game_state?: Record<string, unknown> | null;
+  rematch?: { requested_by: string | null };
   created_at: string;
   last_activity_at: string;
   expires_at: string;
