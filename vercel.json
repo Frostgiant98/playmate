@@ -3,7 +3,13 @@
   "services": {
     "frontend": {
       "root": "frontend/",
-      "framework": "vite"
+      "framework": "vite",
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
     },
     "backend": {
       "root": "backend/",
@@ -19,18 +25,6 @@
     {
       "source": "/ws/(.*)",
       "destination": { "service": "backend" }
-    },
-    {
-      "source": "/g/(.*)",
-      "destination": { "service": "frontend", "path": "/index.html" }
-    },
-    {
-      "source": "/room/(.*)",
-      "destination": { "service": "frontend", "path": "/index.html" }
-    },
-    {
-      "source": "/games/(.*)",
-      "destination": { "service": "frontend", "path": "/index.html" }
     },
     {
       "source": "/(.*)",
