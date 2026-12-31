@@ -21,6 +21,18 @@
       "destination": { "service": "backend" }
     },
     {
+      "source": "/g/(.*)",
+      "destination": { "service": "frontend", "path": "/index.html" }
+    },
+    {
+      "source": "/room/(.*)",
+      "destination": { "service": "frontend", "path": "/index.html" }
+    },
+    {
+      "source": "/games/(.*)",
+      "destination": { "service": "frontend", "path": "/index.html" }
+    },
+    {
       "source": "/(.*)",
       "destination": { "service": "frontend" }
     }
