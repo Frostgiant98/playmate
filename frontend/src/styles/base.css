@@ -834,3 +834,145 @@ body {
     transform: none;
   }
 }
+
+/* Connect Four */
+.c4-card {
+  overflow: hidden;
+}
+
+.c4-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.c4-mute-btn {
+  min-width: 96px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.c4-players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.c4-player {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 64px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.c4-player-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+
+.c4-player-disc {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 -4px 8px rgba(0, 0, 0, 0.18);
+}
+
+.c4-disc-red {
+  background: #ef4444;
+}
+
+.c4-disc-yellow {
+  background: #facc15;
+}
+
+.c4-phaser-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 840px;
+  aspect-ratio: 840 / 580;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  touch-action: manipulation;
+}
+
+.c4-phaser-host,
+.c4-phaser-host canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+.c4-column-grid {
+  position: absolute;
+  inset: 11.2% 7.2% 8.6%;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  z-index: 4;
+}
+
+.c4-column-button {
+  min-width: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.c4-column-button:not(:disabled):hover,
+.c4-column-button.c4-column-selected {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.16);
+}
+
+.c4-column-button:not(:disabled):active {
+  background: rgba(255, 255, 255, 0.16);
+  transform: scale(0.96);
+}
+
+.c4-column-button:disabled {
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .c4-players {
+    gap: 0.45rem;
+  }
+
+  .c4-player {
+    min-height: 58px;
+    padding: 0.55rem;
+  }
+
+  .c4-player-disc {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+  }
+}
+
+@media (max-width: 600px) and (orientation: landscape) {
+  .c4-phaser-wrap {
+    max-width: min(72vh, 720px);
+  }
+}

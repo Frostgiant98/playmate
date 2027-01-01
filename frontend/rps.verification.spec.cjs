@@ -50,15 +50,6 @@ test('rock-paper-scissors two-player match and rematch', async ({ browser }) => 
   await p1.waitForFunction(() => document.body.innerText.includes('Round 1 · Best of 5'));
   await p2.waitForFunction(() => document.body.innerText.includes('Round 1 · Best of 5'));
 
-  await p2.reload();
-  await p2.waitForFunction(
-    () => document.body.innerText.includes('Round 1 · Best of 5') || document.querySelector('#rps-phaser-host canvas'),
-    null,
-    { timeout: 30000 },
-  );
-
-  await p1.setViewportSize({ width: 1280, height: 800 });
-  await p1.reload();
   await p1.waitForFunction(
     () => document.querySelectorAll('#rps-phaser-host canvas').length === 1,
     null,

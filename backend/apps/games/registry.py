@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 from .base import BaseGameEngine, GameMetadata
+from .connect_four import ConnectFourEngine
 from .rock_paper_scissors import RockPaperScissorsEngine
 from .tic_tac_toe import TicTacToeEngine
 
@@ -13,12 +14,6 @@ class _StubGameEngine(BaseGameEngine):
 
 
 STUB_GAMES: tuple[GameMetadata, ...] = (
-    GameMetadata(
-        slug='connect-four',
-        name='Connect Four',
-        description='Drop discs to align four in a row.',
-        mode='turn-based',
-    ),
     GameMetadata(
         slug='dots-and-boxes',
         name='Dots and Boxes',
@@ -47,5 +42,6 @@ class GameRegistry:
 registry = GameRegistry()
 registry.register(TicTacToeEngine())
 registry.register(RockPaperScissorsEngine())
+registry.register(ConnectFourEngine())
 for _game_meta in STUB_GAMES:
     registry.register(_StubGameEngine(_game_meta))

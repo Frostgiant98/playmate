@@ -1,5 +1,6 @@
 from django.test import SimpleTestCase
 
+from .connect_four import COLS, ROWS, ConnectFourEngine
 from .rock_paper_scissors import RockPaperScissorsEngine
 from .tic_tac_toe import WIN_LINES, TicTacToeEngine
 
@@ -93,6 +94,112 @@ class TicTacToeEngineTests(SimpleTestCase):
                 state, self.p1, {'cell': 0, 'round': 2, 'move_number': 0}
             )
         )
+
+class ConnectFourEngineTests(SimpleTestCase):
+    def setUp(self):
+        self.engine = ConnectFourEngine()
+        self.p1 = 'player-1'
+        self.p2 = 'player-2'
+
+    def test_initial_board_and_assignments(self):
+        state = self.engine.initial_state([self.p1, self.p2])
+        self.assertEqual(len(state['board']), 42)
+        self.assertEqual(state['marks'], {self.p1: 'red', self.p2: 'yellow'})
+        self.assertEqual(state['turn'], self.p1)
+        self.assertEqual(state['move_count'], 0)
+
+    def test_horizontal_vertical_and_diagonal_wins(self):
+        horizontal = self.engine.initial_state([self.p1, self.p2])
+        horizontal['board'][35:39] = ['red', 'red', 'red', None]
+        horizontal['turn'] = self.p1
+        horizontal = self.engine.apply_move(horizontal, self.p1, {'column': 3})
+        self.assertEqual(horizontal['status'], 'completed')
+        self.assertEqual(horizontal['winner'], self.p1)
+        self.assertEqual(len(horizontal['winning_line']), 4)
+
+        vertical = self.engine.initial_state([self.p1, self.p2])
+        vertical['board'][35] = 'red'
+        vertical['board'][28] = 'red'
+        vertical['board'][21] = 'red'
+        vertical['turn'] = self.p1
+        vertical = self.engine.apply_move(vertical, self.p1, {'column': 0})
+        self.assertEqual(vertical['status'], 'completed')
+        self.assertEqual(set(vertical['winning_line']), {35, 28, 21, 14})
+
+        diagonal_down_right = self.engine.initial_state([self.p1, self.p2])
+        for player, column in (
+            (self.p1, 0), (self.p2, 1), (self.p1, 1),
+            (self.p2, 2), (self.p1, 6), (self.p2, 2),
+            (self.p1, 2), (self.p2, 3), (self.p1, 6),
+            (self.p2, 3), (self.p1, 6), (self.p2, 3),
+            (self.p1, 3),
+        ):
+            diagonal_down_right = self.engine.apply_move(
+                diagonal_down_right, player, {'column': column}
+            )
+        self.assertEqual(diagonal_down_right['status'], 'completed')
+        self.assertEqual(diagonal_down_right['winner'], self.p1)
+
+        diagonal_down_left = self.engine.initial_state([self.p1, self.p2])
+        for player, column in (
+            (self.p1, 6), (self.p2, 5), (self.p1, 5),
+            (self.p2, 4), (self.p1, 0), (self.p2, 4),
+            (self.p1, 4), (self.p2, 3), (self.p1, 0),
+            (self.p2, 3), (self.p1, 0), (self.p2, 3),
+            (self.p1, 3),
+        ):
+            diagonal_down_left = self.engine.apply_move(
+                diagonal_down_left, player, {'column': column}
+            )
+        self.assertEqual(diagonal_down_left['status'], 'completed')
+        self.assertEqual(diagonal_down_left['winner'], self.p1)
+
+    def test_full_column_turn_duplicate_and_stale_moves_rejected(self):
+        state = self.engine.initial_state([self.p1, self.p2])
+        for row in range(ROWS):
+            state['board'][row * COLS] = 'red' if row % 2 == 0 else 'yellow'
+        self.assertFalse(
+            self.engine.validate_move(state, self.p1, {'column': 0})
+        )
+        self.assertFalse(
+            self.engine.validate_move(state, self.p2, {'column': 1})
+        )
+        self.assertFalse(
+            self.engine.validate_move(
+                state, self.p1, {'column': 1, 'round': 2}
+            )
+        )
+        self.assertFalse(
+            self.engine.validate_move(
+                state, self.p1, {'column': True}
+            )
+        )
+        state = self.engine.apply_move(state, self.p1, {'column': 1})
+        self.assertFalse(
+            self.engine.validate_move(
+                state, self.p1, {'column': 1, 'move_number': 99}
+            )
+        )
+
+    def test_full_board_draw(self):
+        board = [
+            'yellow', 'yellow', 'yellow', 'red', 'yellow', 'yellow', 'red',
+            'red', 'red', 'yellow', 'red', 'yellow', 'yellow', 'yellow',
+            'yellow', 'yellow', 'yellow', 'red', 'red', 'yellow', 'red',
+            'red', 'yellow', 'red', 'yellow', 'red', 'red', 'yellow',
+            'red', 'yellow', 'red', 'red', 'red', 'yellow', 'yellow',
+            'red', 'red', None, 'yellow', 'yellow', 'red', 'red',
+        ]
+        state = self.engine.initial_state([self.p1, self.p2])
+        state['board'] = board
+        state['turn'] = self.p1
+        state['move_count'] = 41
+        state = self.engine.apply_move(
+            state, self.p1, {'column': 2, 'move_number': 41}
+        )
+        self.assertEqual(state['status'], 'completed')
+        self.assertTrue(state['is_draw'])
+        self.assertIsNone(state['winner'])
 
 
 class RockPaperScissorsEngineTests(SimpleTestCase):
