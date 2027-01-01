@@ -1,5 +1,6 @@
 from django.test import SimpleTestCase
 
+from .rock_paper_scissors import RockPaperScissorsEngine
 from .tic_tac_toe import WIN_LINES, TicTacToeEngine
 
 
@@ -90,5 +91,92 @@ class TicTacToeEngineTests(SimpleTestCase):
         self.assertTrue(
             self.engine.validate_move(
                 state, self.p1, {'cell': 0, 'round': 2, 'move_number': 0}
+            )
+        )
+
+
+class RockPaperScissorsEngineTests(SimpleTestCase):
+    def setUp(self):
+        self.engine = RockPaperScissorsEngine()
+        self.p1 = 'player-1'
+        self.p2 = 'player-2'
+
+    def test_all_choice_combinations_and_ties(self):
+        combinations = (
+            ('rock', 'rock', None),
+            ('rock', 'paper', self.p2),
+            ('rock', 'scissors', self.p1),
+            ('paper', 'rock', self.p1),
+            ('paper', 'paper', None),
+            ('paper', 'scissors', self.p2),
+            ('scissors', 'rock', self.p2),
+            ('scissors', 'paper', self.p1),
+            ('scissors', 'scissors', None),
+        )
+        for c1, c2, winner in combinations:
+            state = self.engine.initial_state([self.p1, self.p2])
+            state = self.engine.apply_move(state, self.p1, {'choice': c1})
+            public = self.engine.public_state(state)
+            self.assertEqual(public['submitted'], [self.p1])
+            self.assertEqual(public['revealed_choices'], {})
+
+            state = self.engine.apply_move(state, self.p2, {'choice': c2})
+            public = self.engine.public_state(state)
+            self.assertEqual(public['phase'], 'revealed')
+            self.assertEqual(
+                public['revealed_choices'],
+                {self.p1: c1, self.p2: c2},
+            )
+            self.assertEqual(public['round_winner'], winner)
+
+    def test_best_of_three_completion_and_ties(self):
+        state = self.engine.initial_state([self.p1, self.p2], best_of=3)
+        state = self.engine.apply_move(state, self.p1, {'choice': 'rock'})
+        state = self.engine.apply_move(state, self.p2, {'choice': 'rock'})
+        self.assertEqual(state['scores'], {self.p1: 0, self.p2: 0})
+        self.assertEqual(state['round_result'], 'draw')
+        state = self.engine.apply_move(state, self.p1, {'action': 'next_round'})
+
+        state = self.engine.apply_move(state, self.p1, {'choice': 'rock'})
+        state = self.engine.apply_move(state, self.p2, {'choice': 'scissors'})
+        state = self.engine.apply_move(state, self.p1, {'action': 'next_round'})
+        state = self.engine.apply_move(state, self.p1, {'choice': 'paper'})
+        state = self.engine.apply_move(state, self.p2, {'choice': 'rock'})
+
+        self.assertEqual(state['status'], 'completed')
+        self.assertEqual(state['match_winner'], self.p1)
+        self.assertEqual(state['scores'], {self.p1: 2, self.p2: 0})
+
+    def test_best_of_five_requires_three_points(self):
+        state = self.engine.initial_state([self.p1, self.p2], best_of=5)
+        for _ in range(2):
+            state = self.engine.apply_move(state, self.p1, {'choice': 'rock'})
+            state = self.engine.apply_move(state, self.p2, {'choice': 'scissors'})
+            self.assertNotEqual(state['status'], 'completed')
+            state = self.engine.apply_move(state, self.p1, {'action': 'next_round'})
+
+        state = self.engine.apply_move(state, self.p1, {'choice': 'rock'})
+        state = self.engine.apply_move(state, self.p2, {'choice': 'scissors'})
+        self.assertEqual(state['status'], 'completed')
+        self.assertEqual(state['match_winner'], self.p1)
+        self.assertEqual(state['scores'], {self.p1: 3, self.p2: 0})
+
+    def test_duplicate_choice_and_stale_round_are_rejected(self):
+        state = self.engine.initial_state([self.p1, self.p2])
+        state = self.engine.apply_move(state, self.p1, {'choice': 'rock'})
+        self.assertFalse(
+            self.engine.validate_move(
+                state, self.p1, {'choice': 'paper'}
+            )
+        )
+        self.assertFalse(
+            self.engine.validate_move(
+                state, self.p2, {'choice': 'paper', 'round': 2}
+            )
+        )
+        state = self.engine.apply_move(state, self.p2, {'choice': 'scissors'})
+        self.assertFalse(
+            self.engine.validate_move(
+                state, self.p1, {'choice': 'rock'}
             )
         )

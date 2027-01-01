@@ -112,8 +112,8 @@ export function renderWaitingRoomView(
           rematchNotice: snapshot.rematchNotice,
           pendingRematch: snapshot.pendingRematch,
           sendMove: (move) => controller?.sendMove(move),
-          requestRematch: () => controller?.requestRematch(),
-          acceptRematch: () => controller?.acceptRematch(),
+          requestRematch: (bestOf) => controller?.requestRematch(bestOf),
+          acceptRematch: (bestOf) => controller?.acceptRematch(bestOf),
           declineRematch: () => controller?.declineRematch(),
         };
 

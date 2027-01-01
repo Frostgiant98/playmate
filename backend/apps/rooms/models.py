@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
+from apps.games.registry import registry as game_registry
+
 
 def get_room_ttl_seconds() -> int:
     raw = os.getenv('PLAYMATE_ROOM_TTL_SECONDS', '86400')
@@ -117,6 +119,13 @@ class Room(models.Model):
                 }
             )
 
+        game_state = self.game_state or None
+        if game_state:
+            engine = game_registry.get(self.game_slug)
+            public_state = getattr(engine, 'public_state', None)
+            if callable(public_state):
+                game_state = public_state(game_state)
+
         return {
             'invite_code': self.invite_code,
             'game': self.game_slug,
@@ -125,7 +134,7 @@ class Room(models.Model):
             'player_count': len(players),
             'max_players': 2,
             'is_full': len(players) >= 2,
-            'game_state': self.game_state or None,
+            'game_state': game_state,
             'rematch': {
                 'requested_by': (
                     str(self.rematch_requested_by_id)

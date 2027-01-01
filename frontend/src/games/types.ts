@@ -20,8 +20,8 @@ export interface GameContext {
   rematchNotice?: string | null;
   pendingRematch?: boolean;
   sendMove?: (move: Record<string, unknown>) => void;
-  requestRematch?: () => void;
-  acceptRematch?: () => void;
+  requestRematch?: (bestOf?: 3 | 5) => void;
+  acceptRematch?: (bestOf?: 3 | 5) => void;
   declineRematch?: () => void;
 }
 

@@ -304,6 +304,9 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 room.status = Room.Status.COMPLETED
             room.save(update_fields=['game_state', 'status', 'last_activity_at'])
             room_dict = room.to_dict()
+            public_state = room_dict.get('game_state')
+            if isinstance(public_state, dict):
+                new_state = public_state
 
         events = [
             {
@@ -435,10 +438,26 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
             if engine is None:
                 return None, {'type': 'error', 'error': 'unknown_game'}
 
-            new_state = engine.initial_state(
-                [str(room.player_one_id), str(room.player_two_id)],
-                round_number=current_round + 1,
-            )
+            old_state = room.game_state or {}
+            old_best_of = int(old_state.get('best_of', 3)) if room.game_slug == 'rock-paper-scissors' else 3
+            best_of = content.get('best_of', old_best_of)
+            if room.game_slug == 'rock-paper-scissors':
+                if best_of not in (3, 5):
+                    return None, {
+                        'type': 'error',
+                        'error': 'invalid_match_format',
+                        'detail': 'Best-of format must be 3 or 5.',
+                    }
+                new_state = engine.initial_state(
+                    [str(room.player_one_id), str(room.player_two_id)],
+                    round_number=1,
+                    best_of=best_of,
+                )
+            else:
+                new_state = engine.initial_state(
+                    [str(room.player_one_id), str(room.player_two_id)],
+                    round_number=current_round + 1,
+                )
             room.game_state = new_state
             room.rematch_requested_by = None
             room.status = Room.Status.ACTIVE
@@ -452,6 +471,9 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 ]
             )
             room_dict = room.to_dict()
+            public_state = room_dict.get('game_state')
+            if isinstance(public_state, dict):
+                new_state = public_state
 
         return {
             'type': 'rematch.accepted',

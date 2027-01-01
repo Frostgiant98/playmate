@@ -6,6 +6,7 @@ from channels.testing import WebsocketCommunicator
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from apps.games.registry import registry as game_registry
 from apps.rooms.models import Room
 from apps.rooms.routing import websocket_urlpatterns
 
@@ -158,6 +159,34 @@ class RoomApiTests(TestCase):
             [player['id'] for player in reopened['players']],
             [p1_id, p2_id],
         )
+
+    def test_rps_public_room_state_hides_unrevealed_choices(self):
+        token1, p1_id = _create_guest(self.client, 'Rock')
+        token2, p2_id = _create_guest(self.client, 'Paper')
+        create_res = self.client.post(
+            '/api/rooms/',
+            data=json.dumps({'game': 'rock-paper-scissors'}),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {token1}',
+        )
+        invite_code = create_res.json()['room']['invite_code']
+        self.client.post(
+            f'/api/rooms/{invite_code}/join/',
+            HTTP_AUTHORIZATION=f'Bearer {token2}',
+        )
+        room = Room.objects.get(invite_code=invite_code)
+
+        engine = game_registry.get(room.game_slug)
+        state = engine.initial_state([p1_id, p2_id], best_of=3)
+        state = engine.apply_move(state, p1_id, {'choice': 'rock'})
+        room.game_state = state
+        room.save(update_fields=['game_state'])
+
+        detail = self.client.get(f'/api/rooms/{invite_code}/')
+        public_state = detail.json()['room']['game_state']
+        self.assertEqual(public_state['submitted'], [p1_id])
+        self.assertEqual(public_state['revealed_choices'], {})
+        self.assertNotIn('choices', public_state)
 
 
 @override_settings(

@@ -223,12 +223,16 @@ export class RoomSessionController {
     this.emit();
   }
 
-  requestRematch(): void {
+  requestRematch(bestOf?: 3 | 5): void {
     const round = this.room?.game_state?.round;
     this.actionError = null;
     this.rematchNotice = null;
     this.pendingRematch = true;
-    const sent = this.socket?.sendJson({ type: 'rematch.requested', round });
+    const sent = this.socket?.sendJson({
+      type: 'rematch.requested',
+      round,
+      best_of: bestOf,
+    });
     if (!sent) {
       this.pendingRematch = false;
       this.actionError = 'Not connected to room.';
@@ -236,11 +240,15 @@ export class RoomSessionController {
     this.emit();
   }
 
-  acceptRematch(): void {
+  acceptRematch(bestOf?: 3 | 5): void {
     const round = this.room?.game_state?.round;
     this.actionError = null;
     this.rematchNotice = null;
-    this.socket?.sendJson({ type: 'rematch.accepted', round });
+    this.socket?.sendJson({
+      type: 'rematch.accepted',
+      round,
+      best_of: bestOf,
+    });
   }
 
   declineRematch(): void {
@@ -386,6 +394,13 @@ export class RoomSessionController {
     incoming: RoomData,
     current: RoomData | null,
   ): boolean {
+    if (
+      current?.status === 'completed'
+      && incoming.status === 'active'
+      && incoming.game_state
+    ) {
+      return false;
+    }
     if (!current?.game_state || !incoming.game_state) return false;
     const inRound = Number(incoming.game_state.round ?? 0);
     const curRound = Number(current.game_state.round ?? 0);
