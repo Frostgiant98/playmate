@@ -1,8 +1,30 @@
-export type GameSound = 'move' | 'win' | 'draw';
+export type GameSound =
+  | 'move'
+  | 'opponent_move'
+  | 'win'
+  | 'lose'
+  | 'draw'
+  | 'rematch';
 
 export class GameAudio {
   private context: AudioContext | null = null;
   private muted = false;
+
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  activate(): void {
+    if (this.muted) return;
+    try {
+      this.context ??= new AudioContext();
+      if (this.context.state === 'suspended') {
+        void this.context.resume();
+      }
+    } catch {
+      // Audio is optional.
+    }
+  }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -18,8 +40,11 @@ export class GameAudio {
 
       const frequencies: Record<GameSound, number[]> = {
         move: [330],
-        win: [392, 494, 587],
+        opponent_move: [246],
+        win: [392, 494, 587, 784],
+        lose: [330, 277, 220],
         draw: [294, 247],
+        rematch: [392, 587],
       };
       const now = this.context.currentTime;
 

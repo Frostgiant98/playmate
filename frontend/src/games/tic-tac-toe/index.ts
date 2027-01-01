@@ -29,6 +29,9 @@ let mountedSignature = '';
 let shellSignature = '';
 const audio = new GameAudio();
 let lastSoundSignature = '';
+let lastRound = 1;
+const storedMute = window.localStorage.getItem('playmate_ttt_muted') === '1';
+audio.setMuted(storedMute);
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
@@ -74,6 +77,11 @@ function mountShell(
 
   container.innerHTML = `
     <section class="card ttt-phaser-card stack">
+      <div class="ttt-toolbar">
+        <button id="ttt-mute-btn" type="button" class="ttt-mute-btn" aria-label="${storedMute ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${storedMute}">
+          ${storedMute ? 'Sound off' : 'Sound on'}
+        </button>
+      </div>
       <div class="ttt-players">
         ${renderPlayerCard(p1, state, playerId, state.turn === p1?.id)}
         ${renderPlayerCard(p2, state, playerId, state.turn === p2?.id)}
@@ -94,6 +102,20 @@ function mountShell(
       <div id="ttt-rematch-area"></div>
     </section>
   `;
+
+  container.querySelector<HTMLButtonElement>('#ttt-mute-btn')?.addEventListener('click', (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const muted = !audio.isMuted;
+    audio.setMuted(muted);
+    window.localStorage.setItem('playmate_ttt_muted', muted ? '1' : '0');
+    button.textContent = muted ? 'Sound off' : 'Sound on';
+    button.setAttribute('aria-label', muted ? 'Unmute sounds' : 'Mute sounds');
+    button.setAttribute('aria-pressed', String(muted));
+    if (!muted) {
+      audio.activate();
+      audio.play('move');
+    }
+  });
 
   container.querySelectorAll<HTMLButtonElement>('[data-cell]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -151,32 +173,43 @@ function updateShell(
   const myMark = state.marks[playerId] ?? '?';
   let statusText = '';
   let statusReady = false;
+  let statusTone = '';
   if (state.status === 'active') {
     if (!connected) {
       statusText = 'Reconnecting to match…';
+      statusTone = 'status-warn';
     } else if (state.turn === playerId) {
       statusText = `Your turn (${myMark})`;
       statusReady = true;
+      statusTone = 'status-turn';
     } else {
       const turnPlayer = state.turn === p1?.id ? p1 : p2;
       const opponentMark = state.marks[state.turn ?? ''] ?? '';
       statusText = `${turnPlayer?.nickname ?? 'Opponent'}'s turn (${opponentMark})`;
     }
   } else if (state.is_draw) {
-    statusText = "It's a draw!";
+    statusText = 'Draw — well played!';
+    statusTone = 'status-draw';
   } else if (state.winner === playerId) {
-    statusText = 'You win!';
+    statusText = 'Victory — you won!';
     statusReady = true;
+    statusTone = 'status-victory';
   } else {
     const winner = room.players.find((player) => player.id === state.winner);
-    statusText = `${winner?.nickname ?? 'Opponent'} wins!`;
+    statusText = `${winner?.nickname ?? 'Opponent'} wins — good match!`;
+    statusTone = 'status-defeat';
   }
 
   if (status) {
     status.textContent = statusText;
-    status.className = `status-banner${statusReady ? ' status-ready' : ''}`;
+    status.className = `status-banner${statusReady ? ' status-ready' : ''}${statusTone ? ` ${statusTone}` : ''}`;
   }
   if (round) round.textContent = `Round ${state.round}`;
+  if (state.round > lastRound) {
+    audio.activate();
+    audio.play('rematch');
+  }
+  lastRound = state.round;
   if (actionError) {
     actionError.textContent = context.actionError ?? '';
     actionError.hidden = !context.actionError;
@@ -256,9 +289,13 @@ function renderRematchArea(
   }
 
   area.querySelector<HTMLButtonElement>('#ttt-rematch-req')?.addEventListener('click', () => {
+    audio.activate();
+    audio.play('rematch');
     latestContext?.requestRematch?.();
   });
   area.querySelector<HTMLButtonElement>('#ttt-rematch-accept')?.addEventListener('click', () => {
+    audio.activate();
+    audio.play('rematch');
     latestContext?.acceptRematch?.();
   });
   area.querySelector<HTMLButtonElement>('#ttt-rematch-decline')?.addEventListener('click', () => {
@@ -273,9 +310,19 @@ function playStateSound(_context: GameContext, state: TicTacToeState): void {
   lastSoundSignature = signature;
 
   if (state.status === 'completed') {
-    audio.play(state.is_draw ? 'draw' : 'win');
+    audio.play(
+      state.is_draw
+        ? 'draw'
+        : state.winner === _context.playerId
+          ? 'win'
+          : 'lose',
+    );
   } else if (state.last_move) {
-    audio.play('move');
+    audio.play(
+      state.last_move.player_id === _context.playerId
+        ? 'move'
+        : 'opponent_move',
+    );
   }
 }
 
@@ -292,7 +339,9 @@ async function ensurePhaserGame(
 
   class TicTacToeScene extends Phaser.Scene {
     private signature = '';
+    private celebrationSignature = '';
     private pieces: Phaser.GameObjects.Container[] = [];
+    private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     constructor() {
       super({ key: 'TicTacToeScene' });
@@ -345,7 +394,23 @@ async function ensurePhaserGame(
 
         if (isMyTurn && cellMark === null) {
           cell.setInteractive({ useHandCursor: true });
-          cell.on('pointerdown', () => nextContext.sendMove?.({ cell: index }));
+          cell.on('pointerover', () => {
+            if (!this.reducedMotion) {
+              this.tweens.add({ targets: cell, scale: 0.96, duration: 100, ease: 'Cubic.Out' });
+            }
+          });
+          cell.on('pointerout', () => {
+            if (!this.reducedMotion) {
+              this.tweens.add({ targets: cell, scale: 1, duration: 100, ease: 'Cubic.Out' });
+            }
+          });
+          cell.on('pointerdown', () => {
+            if (!this.reducedMotion) cell.setScale(0.92);
+          });
+          cell.on('pointerup', () => {
+            if (!this.reducedMotion) cell.setScale(1);
+            nextContext.sendMove?.({ cell: index });
+          });
         }
 
         if (cellMark) {
@@ -368,7 +433,7 @@ async function ensurePhaserGame(
             piece.add(oMark);
           }
           this.pieces.push(piece);
-          if (state.last_move?.cell === index) {
+          if (state.last_move?.cell === index && !this.reducedMotion) {
             tweenInScale(this, piece);
           } else {
             piece.setAlpha(1).setScale(1);
@@ -378,6 +443,15 @@ async function ensurePhaserGame(
 
       if (state.status === 'completed' && state.winning_line && state.winning_line.length === 3) {
         this.drawWinningLine(state.winning_line);
+        const celebrationSignature = `${state.round}:${state.move_count}:${state.status}:${state.winner ?? ''}:${state.is_draw}`;
+        if (celebrationSignature !== this.celebrationSignature) {
+          this.celebrationSignature = celebrationSignature;
+          if (state.winner === nextContext.playerId) {
+            this.createVictoryCelebration();
+          } else if (state.is_draw) {
+            this.createDrawCelebration();
+          }
+        }
       }
     }
 
@@ -394,6 +468,10 @@ async function ensurePhaserGame(
       graphics.lineTo(points[2].x, points[2].y);
       graphics.closePath();
       graphics.strokePath();
+      if (this.reducedMotion) {
+        graphics.setAlpha(1).setScale(1);
+        return;
+      }
       this.tweens.add({
         targets: graphics,
         alpha: 1,
@@ -401,6 +479,44 @@ async function ensurePhaserGame(
         scaleY: { from: 0.2, to: 1 },
         duration: 700,
         ease: 'Cubic.Out',
+      });
+    }
+
+    private createVictoryCelebration(): void {
+      if (this.reducedMotion) return;
+      const colours = [0x818cf8, 0x4ade80, 0xfbbf24, 0xf472b6];
+      for (let index = 0; index < 18; index += 1) {
+        const confetti = this.add.rectangle(
+          270 + (Math.random() - 0.5) * 180,
+          390,
+          8,
+          16,
+          colours[index % colours.length],
+          0.95,
+        ).setAngle(Math.random() * 180);
+        this.tweens.add({
+          targets: confetti,
+          y: 150 + Math.random() * 180,
+          x: confetti.x + (Math.random() - 0.5) * 260,
+          angle: confetti.angle + 540,
+          alpha: 0,
+          duration: 900 + Math.random() * 500,
+          ease: 'Cubic.Out',
+          onComplete: () => confetti.destroy(),
+        });
+      }
+    }
+
+    private createDrawCelebration(): void {
+      if (this.reducedMotion) return;
+      const pulse = this.add.circle(270, 270, 220, 0x94a3b8, 0.08);
+      this.tweens.add({
+        targets: pulse,
+        scale: 1.08,
+        alpha: 0,
+        duration: 700,
+        ease: 'Cubic.Out',
+        onComplete: () => pulse.destroy(),
       });
     }
   }
@@ -448,6 +564,7 @@ const ticTacToeModule: GameModule = {
     mountedSignature = '';
     shellSignature = '';
     lastSoundSignature = '';
+    lastRound = 1;
     audio.destroy();
     rootEl = null;
     latestContext = null;

@@ -80,6 +80,27 @@ export function renderWaitingRoomView(
         const stageEl = container.querySelector<HTMLElement>('#game-stage');
         if (!stageEl || !activeRoom?.game_state) return;
 
+        const roomStatus = container.querySelector<HTMLElement>('#ttt-room-status');
+        if (roomStatus) {
+          const playerOne = activeRoom.players.find((player) => player.slot === 1);
+          const playerTwo = activeRoom.players.find((player) => player.slot === 2);
+          const opponent = playerOne?.id === guest.player.id ? playerTwo : playerOne;
+          if (
+            opponent
+            && !snapshot.connectedPlayerIds.has(opponent.id)
+          ) {
+            roomStatus.textContent = `${opponent.nickname} is currently disconnected. Waiting for reconnection…`;
+            roomStatus.className = 'status-banner status-warn';
+            roomStatus.hidden = false;
+          } else if (snapshot.connectionStatus === 'reconnecting') {
+            roomStatus.textContent = 'Reconnecting to match…';
+            roomStatus.className = 'status-banner status-warn';
+            roomStatus.hidden = false;
+          } else {
+            roomStatus.hidden = true;
+          }
+        }
+
         const gameContext: GameContext = {
           inviteCode: activeRoom.invite_code,
           playerId: guest.player.id,
@@ -210,8 +231,8 @@ function renderRoomShell(
           !hasStarted
             ? `<p class="status-banner ${bothConnected ? 'status-ready' : ''}">${escapeHtml(statusHeadline)}</p>`
             : opponentDisconnected
-              ? `<p class="status-banner badge-warn">${escapeHtml(opponent!.nickname)} is currently disconnected. Waiting for reconnection…</p>`
-              : ''
+              ? `<p id="ttt-room-status" class="status-banner status-warn">${escapeHtml(opponent!.nickname)} is currently disconnected. Waiting for reconnection…</p>`
+              : '<p id="ttt-room-status" class="status-banner status-warn" hidden></p>'
         }
       </section>
 

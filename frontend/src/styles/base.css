@@ -387,6 +387,32 @@ body {
   overflow: hidden;
 }
 
+.ttt-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 44px;
+  margin-bottom: -0.45rem;
+}
+
+.ttt-mute-btn {
+  min-width: 96px;
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ttt-mute-btn:active {
+  transform: scale(0.96);
+}
+
 .ttt-phaser-wrap {
   position: relative;
   width: 100%;
@@ -436,6 +462,46 @@ body {
 .ttt-accessible-cell:focus-visible {
   outline: 3px solid rgba(129, 140, 248, 0.9);
   outline-offset: -3px;
+}
+
+.ttt-accessible-cell:not(:disabled):hover {
+  background: rgba(129, 140, 248, 0.08);
+}
+
+.ttt-accessible-cell:not(:disabled):active {
+  background: rgba(129, 140, 248, 0.18);
+  transform: scale(0.96);
+}
+
+.status-turn {
+  border-color: rgba(129, 140, 248, 0.65);
+  background: rgba(99, 102, 241, 0.12);
+}
+
+.status-warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.status-victory {
+  border-color: rgba(34, 197, 94, 0.7);
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac !important;
+}
+
+.status-defeat {
+  border-color: rgba(244, 114, 182, 0.48);
+  background: rgba(244, 114, 182, 0.08);
+}
+
+.status-draw {
+  border-color: rgba(148, 163, 184, 0.55);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.ttt-player-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.12);
 }
 
 @media (max-width: 600px) {
@@ -498,5 +564,35 @@ body {
 
   .ttt-cell {
     min-height: 64px;
+  }
+}
+
+@media (max-width: 600px) and (orientation: landscape) {
+  .app-shell {
+    max-width: 760px;
+  }
+
+  .ttt-phaser-wrap {
+    max-width: min(52vh, 420px);
+  }
+
+  .ttt-players {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .ttt-accessible-cell:not(:disabled):active,
+  .ttt-mute-btn:active {
+    transform: none;
   }
 }
