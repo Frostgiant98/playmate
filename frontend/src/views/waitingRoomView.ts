@@ -14,6 +14,7 @@ import {
 import { ApiError, fetchRoom } from '../services/api';
 import { ensureGuestIdentity } from '../services/guest';
 import { escapeHtml } from '../utils/html';
+import { setActiveRoom } from '../services/navigationGuard';
 
 export function renderWaitingRoomView(
   container: HTMLElement,
@@ -26,6 +27,7 @@ export function renderWaitingRoomView(
   let loadingGameSlug: string | null = null;
   let mountedGameSlug: string | null = null;
   let roomShellStarted = false;
+  setActiveRoom(inviteCode);
 
   container.innerHTML = `
     <section class="card">
@@ -166,6 +168,7 @@ export function renderWaitingRoomView(
 
   return () => {
     cancelled = true;
+    setActiveRoom(null);
     activeGameModule?.unmount();
     activeGameModule = null;
     unsubscribe?.();
@@ -219,14 +222,15 @@ function renderRoomShell(
 
   container.innerHTML = `
     <div class="stack">
-      <section class="card stack">
-        <div class="row-between">
-          <div>
-            <span class="badge">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
-            <h2 class="title-lg">${escapeHtml(gameName)}</h2>
-          </div>
-          ${renderConnectionBadge(connectionStatus, reconnectAttempt)}
+      <div class="game-screen-header">
+        <a class="compact-icon-button" href="/" data-link aria-label="Leave game and return to library">←</a>
+        <div class="game-screen-title">
+          <span class="muted">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
+          <h1>${escapeHtml(gameName)}</h1>
         </div>
+        ${renderConnectionBadge(connectionStatus, reconnectAttempt)}
+      </div>
+      <section class="card stack">
         ${
           !hasStarted
             ? `<p class="status-banner ${bothConnected ? 'status-ready' : ''}">${escapeHtml(statusHeadline)}</p>`

@@ -31,14 +31,25 @@ export function renderGameDetailsView(
   const showNicknameInput = !cached?.nicknameCustomized;
 
   container.innerHTML = `
-    <section class="card stack">
-      <div>
-        <span class="badge">${escapeHtml(manifest.mode)}</span>
-        <h2 class="title-lg">${escapeHtml(manifest.name)}</h2>
-        <p>${escapeHtml(manifest.description)}</p>
+    <div class="screen-header">
+      <a class="back-link" href="/" data-link><span aria-hidden="true">←</span> Library</a>
+      <span class="badge">${escapeHtml(manifest.mode === 'realtime' ? 'Quick play' : 'Turn based')}</span>
+    </div>
+    <section class="pre-game-layout">
+      <div class="game-feature">
+        <div>
+          <p class="eyebrow">Two-player game</p>
+          <h1 class="title-lg">${escapeHtml(manifest.name)}</h1>
+          <p>${escapeHtml(manifest.description)}</p>
+        </div>
+        <div class="game-feature-art" aria-hidden="true">${gameFeatureArt(manifest.slug)}</div>
       </div>
 
-      <form id="create-challenge-form" class="stack">
+      <form id="create-challenge-form" class="join-identity stack">
+        <div>
+          <p class="eyebrow">Challenge</p>
+          <h2>Create a room</h2>
+        </div>
         ${
           showNicknameInput
             ? `
@@ -53,7 +64,12 @@ export function renderGameDetailsView(
             />
           </label>
         `
-            : `<p class="muted">Playing as <strong>${escapeHtml(cached.player.nickname)}</strong></p>`
+            : `
+              <div class="player-summary">
+                <span class="player-avatar">${escapeHtml(initialAvatar(cached?.player.nickname ?? 'P'))}</span>
+                <span><strong>${escapeHtml(cached?.player.nickname ?? 'Guest')}</strong><br><span class="muted">Ready to play</span></span>
+              </div>
+            `
         }
 
         <p id="challenge-error" class="error-text" hidden></p>
@@ -110,4 +126,21 @@ export function renderGameDetailsView(
   return () => {
     cancelled = true;
   };
+}
+
+function initialAvatar(nickname: string): string {
+  return nickname.trim().charAt(0).toUpperCase() || 'P';
+}
+
+function gameFeatureArt(slug: string): string {
+  if (slug === 'tic-tac-toe') {
+    return '<span class="mini-board"><i>X</i><i></i><i>O</i><i></i><i>X</i><i></i><i>O</i><i></i><i>X</i></span>';
+  }
+  if (slug === 'rock-paper-scissors') {
+    return '<span class="rps-art"><i>●</i><i>▤</i><i>✂</i></span>';
+  }
+  if (slug === 'connect-four') {
+    return '<span class="disc-board"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+  }
+  return '<span class="mini-board"><i>•</i><i>•</i><i>•</i></span>';
 }

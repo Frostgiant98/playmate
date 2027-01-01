@@ -4,6 +4,8 @@ import { renderGameDetailsView } from './views/gameDetailsView';
 import { renderHomeView } from './views/homeView';
 import { renderInviteView } from './views/inviteView';
 import { renderWaitingRoomView } from './views/waitingRoomView';
+import { applyTheme, getInitialTheme, toggleTheme } from './services/theme';
+import { confirmLeaveActiveRoom } from './services/navigationGuard';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) {
@@ -13,12 +15,33 @@ if (!root) {
 root.innerHTML = `
   <div class="app-shell">
     <header class="app-header">
-      <a class="brand" href="/" data-link>Playmate</a>
-      <span class="tagline">Two people. One link. Endless ways to play.</span>
+      <a class="brand" href="/" data-link aria-label="Playmate library">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span>Playmate</span>
+      </a>
+      <div class="app-header-actions">
+        <a class="library-link" href="/" data-link>Library</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch theme"></button>
+      </div>
     </header>
-    <main id="view"></main>
+    <main id="view" class="app-view"></main>
   </div>
 `;
+
+applyTheme(getInitialTheme());
+const themeToggle = root.querySelector<HTMLButtonElement>('#theme-toggle');
+const updateThemeToggle = () => {
+  if (!themeToggle) return;
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  themeToggle.textContent = theme === 'light' ? '☾' : '☀';
+  themeToggle.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+  themeToggle.title = theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
+};
+updateThemeToggle();
+themeToggle?.addEventListener('click', () => {
+  toggleTheme();
+  updateThemeToggle();
+});
 
 const viewEl = root.querySelector<HTMLElement>('#view')!;
 let cleanupCurrentView: (() => void) | null = null;
@@ -30,6 +53,7 @@ function mountView(cleanup: () => void): void {
 
 const router = new Router();
 router
+  .setBeforeNavigate(confirmLeaveActiveRoom)
   .add('/', () => {
     mountView(renderHomeView(viewEl));
   })

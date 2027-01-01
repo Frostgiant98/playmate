@@ -10,6 +10,7 @@ interface RouteEntry {
 export class Router {
   private routes: RouteEntry[] = [];
   private notFoundHandler: RouteHandler = () => {};
+  private beforeNavigate: ((destination: string) => boolean) | null = null;
 
   add(path: string, handler: RouteHandler): this {
     const paramNames: string[] = [];
@@ -30,7 +31,13 @@ export class Router {
     return this;
   }
 
+  setBeforeNavigate(handler: (destination: string) => boolean): this {
+    this.beforeNavigate = handler;
+    return this;
+  }
+
   navigate(path: string): void {
+    if (this.beforeNavigate && !this.beforeNavigate(path)) return;
     if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
@@ -39,6 +46,10 @@ export class Router {
 
   start(): void {
     window.addEventListener('popstate', () => {
+      if (this.beforeNavigate && !this.beforeNavigate(window.location.pathname)) {
+        window.history.forward();
+        return;
+      }
       void this.resolve(window.location.pathname);
     });
 

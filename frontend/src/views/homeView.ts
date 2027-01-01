@@ -10,16 +10,22 @@ export function renderHomeView(container: HTMLElement): () => void {
     if (cancelled) return;
 
     const cards = listGames()
-      .map(
-        (game) => `
-        <article class="card">
-          <span class="badge">${escapeHtml(game.mode)}</span>
-          <h2>${escapeHtml(game.name)}</h2>
-          <p>${escapeHtml(game.description)}</p>
-          <a class="btn" href="/games/${encodeURIComponent(game.slug)}" data-link>Play</a>
-        </article>
-      `,
-      )
+      .map((game) => {
+        const art = gameArt(game.slug);
+        return `
+          <article class="game-card game-card-${escapeHtml(game.slug)}">
+            <div class="game-art" aria-hidden="true">${art}</div>
+            <div class="game-card-content">
+              <span class="game-mode">${escapeHtml(game.mode === 'realtime' ? 'Quick play' : 'Turn based')}</span>
+              <h2>${escapeHtml(game.name)}</h2>
+              <p>${escapeHtml(game.description)}</p>
+              <a class="game-play-link" href="/games/${encodeURIComponent(game.slug)}" data-link>
+                Play <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          </article>
+        `;
+      })
       .join('');
 
     const recent = listRecentRooms();
@@ -54,8 +60,15 @@ export function renderHomeView(container: HTMLElement): () => void {
       : `<p class="guest-pill muted">Preparing guest session...</p>`;
 
     container.innerHTML = `
-      ${guestBanner}
-      <section class="game-grid">${cards}</section>
+      <section class="home-hero">
+        <div>
+          <p class="eyebrow">Game library</p>
+          <h1>Choose a game</h1>
+          <p class="hero-copy">Two people. One link. Start a friendly match.</p>
+        </div>
+        ${guestBanner}
+      </section>
+      <section class="game-grid" aria-label="Game library">${cards}</section>
       ${recentSection}
     `;
   };
@@ -74,4 +87,17 @@ export function renderHomeView(container: HTMLElement): () => void {
   return () => {
     cancelled = true;
   };
+}
+
+function gameArt(slug: string): string {
+  switch (slug) {
+    case 'tic-tac-toe':
+      return '<span class="mini-board"><i>X</i><i></i><i>O</i><i></i><i>X</i><i></i><i>O</i><i></i><i>X</i></span>';
+    case 'rock-paper-scissors':
+      return '<span class="rps-art"><i>●</i><i>▤</i><i>✂</i></span>';
+    case 'connect-four':
+      return '<span class="disc-board"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+    default:
+      return '<span class="mini-board"><i>•</i><i>•</i><i>•</i></span>';
+  }
 }

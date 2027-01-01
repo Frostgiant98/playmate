@@ -56,6 +56,7 @@ test('two-player mobile flow', async ({ browser }) => {
   await p1.waitForSelector('#ttt-phaser-host canvas');
   await p1.waitForSelector('#ttt-phaser-host canvas');
 
+  p1.once('dialog', (dialog) => dialog.accept());
   await p1.click('.brand');
   await p1.waitForURL('http://127.0.0.1:5173/');
   await p1.setViewportSize({ width: 1280, height: 800 });

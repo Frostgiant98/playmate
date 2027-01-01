@@ -57,16 +57,29 @@ export function renderInviteView(
               ? 'You created this room. Reopen it to wait for your opponent.'
               : 'You are already in this room.';
       container.innerHTML = `
-        <section class="card stack">
+        <div class="screen-header">
+          <a class="back-link" href="/" data-link><span aria-hidden="true">←</span> Library</a>
           <span class="badge">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
-          <h2 class="title-lg">${escapeHtml(gameName)}</h2>
-          <p>${escapeHtml(statusMsg)}</p>
-          <p class="muted">Playing as <strong>${escapeHtml(guest.player.nickname)}</strong></p>
-          <div class="actions">
-            <a class="btn" href="/room/${encodeURIComponent(room.invite_code)}" data-link>
-              ${room.game_state ? 'Return to Game' : 'Enter Waiting Room'}
-            </a>
-            <a class="btn btn-secondary" href="/" data-link>Home</a>
+        </div>
+        <section class="join-layout">
+          <div class="game-feature">
+            <div>
+              <p class="eyebrow">Invitation</p>
+              <h1 class="title-lg">${escapeHtml(gameName)}</h1>
+              <p>${escapeHtml(statusMsg)}</p>
+            </div>
+          </div>
+          <div class="join-identity">
+            <div class="player-summary">
+              <span class="player-avatar">${escapeHtml(guest.player.nickname.charAt(0).toUpperCase())}</span>
+              <span><strong>${escapeHtml(guest.player.nickname)}</strong><br><span class="muted">You are already in this room</span></span>
+            </div>
+            <div class="actions">
+              <a class="btn" href="/room/${encodeURIComponent(room.invite_code)}" data-link>
+                ${room.game_state ? 'Return to Game' : 'Enter Waiting Room'}
+              </a>
+              <a class="btn btn-secondary" href="/" data-link>Library</a>
+            </div>
           </div>
         </section>
       `;
@@ -96,17 +109,23 @@ export function renderInviteView(
     }
 
     container.innerHTML = `
-      <section class="card stack">
-        <div>
-          <span class="badge">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
-          <h2 class="title-lg">Join ${escapeHtml(gameName)}</h2>
-          <p>
-            <strong>${escapeHtml(creator?.nickname ?? 'A friend')}</strong>
-            invited you to play.
-          </p>
+      <div class="screen-header">
+        <a class="back-link" href="/" data-link><span aria-hidden="true">←</span> Library</a>
+        <span class="badge">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
+      </div>
+      <section class="join-layout">
+        <div class="game-feature">
+          <div>
+            <p class="eyebrow">Invitation</p>
+            <h1 class="title-lg">Join ${escapeHtml(gameName)}</h1>
+            <p>
+              <strong>${escapeHtml(creator?.nickname ?? 'A friend')}</strong>
+              invited you to play.
+            </p>
+          </div>
         </div>
 
-        <form id="join-room-form" class="stack">
+        <form id="join-room-form" class="join-identity stack">
           ${
             !guest.nicknameCustomized
               ? `
