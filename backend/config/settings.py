@@ -114,10 +114,28 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Database (PostgreSQL)
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-def _postgres_config_from_env() -> dict:
+def _database_config_from_env() -> dict:
     database_url = os.getenv('DATABASE_URL')
     if database_url:
         parsed = urlparse(database_url)
+        if parsed.scheme == 'sqlite':
+            if parsed.path == '/:memory:' or parsed.netloc == ':memory:':
+                name = ':memory:'
+            else:
+                name = unquote(parsed.path)
+                if (
+                    os.name == 'nt'
+                    and len(name) >= 3
+                    and name[0] == '/'
+                    and name[2] == ':'
+                ):
+                    name = name[1:]
+                if parsed.netloc:
+                    name = str(ROOT_DIR / parsed.netloc / name.lstrip('/'))
+            return {
+                'ENGINE': 'django.db.backends.sqlite3',
+                'NAME': name,
+            }
         if parsed.scheme not in {'postgres', 'postgresql'}:
             raise ValueError(f'Unsupported DATABASE_URL scheme: {parsed.scheme}')
 
@@ -145,7 +163,7 @@ def _postgres_config_from_env() -> dict:
 
 
 DATABASES = {
-    'default': _postgres_config_from_env(),
+    'default': _database_config_from_env(),
 }
 
 
@@ -153,12 +171,31 @@ DATABASES = {
 REDIS_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
 
 CHANNEL_LAYERS = {
-    'default': {
-        'BACKEND': 'channels_redis.core.RedisChannelLayer',
-        'CONFIG': {
-            'hosts': [REDIS_URL],
-        },
-    },
+    'default': (
+        {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        }
+        if (
+            os.getenv('CHANNEL_LAYER_BACKEND', '').strip().lower() == 'memory'
+            or (
+                DEBUG
+                and not IS_VERCEL
+                and os.getenv('CHANNEL_LAYER_BACKEND', '').strip().lower() != 'redis'
+            )
+        )
+        else {
+            'BACKEND': 'apps.core.channel_layers.PlaymateRedisChannelLayer',
+            'CONFIG': {
+                'hosts': [
+                    {
+                        'address': REDIS_URL,
+                        'socket_connect_timeout': 5,
+                        'socket_timeout': 20,
+                    }
+                ],
+            },
+        }
+    ),
 }
 
 

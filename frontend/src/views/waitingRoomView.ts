@@ -83,6 +83,7 @@ export function renderWaitingRoomView(
           connectionStatus: snapshot.connectionStatus,
           actionError: snapshot.actionError,
           rematchNotice: snapshot.rematchNotice,
+          pendingRematch: snapshot.pendingRematch,
           sendMove: (move) => controller?.sendMove(move),
           requestRematch: () => controller?.requestRematch(),
           acceptRematch: () => controller?.acceptRematch(),
@@ -112,6 +113,7 @@ export function renderWaitingRoomView(
               connectionStatus: latest.connectionStatus,
               actionError: latest.actionError,
               rematchNotice: latest.rematchNotice,
+              pendingRematch: latest.pendingRematch,
             });
           }
         });

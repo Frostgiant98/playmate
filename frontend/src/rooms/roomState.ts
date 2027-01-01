@@ -19,6 +19,7 @@ export interface RoomSessionSnapshot {
   actionError: string | null;
   rematchNotice: string | null;
   pendingMoveCount: number | null;
+  pendingRematch: boolean;
 }
 
 type StateListener = (snapshot: RoomSessionSnapshot) => void;
@@ -45,6 +46,28 @@ export class RoomSessionController {
   private actionError: string | null = null;
   private rematchNotice: string | null = null;
   private pendingMoveCount: number | null = null;
+  private pendingRematch = false;
+  private readonly onVisibilityChange = () => {
+    if (this.destroyed || document.visibilityState !== 'visible') return;
+    if (this.connectionStatus === 'connected') {
+      this.sendPing();
+      void this.refreshRoomState();
+    } else if (
+      this.connectionStatus === 'reconnecting' ||
+      this.connectionStatus === 'disconnected'
+    ) {
+      this.socket?.reconnectNow();
+    }
+  };
+  private readonly onOnline = () => {
+    if (this.destroyed) return;
+    if (
+      this.connectionStatus === 'reconnecting' ||
+      this.connectionStatus === 'disconnected'
+    ) {
+      this.socket?.reconnectNow();
+    }
+  };
 
   constructor(
     inviteCode: string,
@@ -80,6 +103,7 @@ export class RoomSessionController {
       actionError: this.actionError,
       rematchNotice: this.rematchNotice,
       pendingMoveCount: this.pendingMoveCount,
+      pendingRematch: this.pendingRematch,
     };
   }
 
@@ -133,14 +157,18 @@ export class RoomSessionController {
     });
 
     this.socket.connect();
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    window.addEventListener('online', this.onOnline);
   }
 
   async refreshRoomState(): Promise<void> {
     try {
       const res = await fetchRoom(this.inviteCode);
-      this.room = res.room;
+      if (!this.isOlderRoomState(res.room, this.room)) {
+        this.room = res.room;
+        saveRecentRoom(res.room);
+      }
       this.error = null;
-      saveRecentRoom(res.room);
       this.emit();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -199,7 +227,13 @@ export class RoomSessionController {
     const round = this.room?.game_state?.round;
     this.actionError = null;
     this.rematchNotice = null;
-    this.socket?.sendJson({ type: 'rematch.requested', round });
+    this.pendingRematch = true;
+    const sent = this.socket?.sendJson({ type: 'rematch.requested', round });
+    if (!sent) {
+      this.pendingRematch = false;
+      this.actionError = 'Not connected to room.';
+    }
+    this.emit();
   }
 
   acceptRematch(): void {
@@ -217,6 +251,8 @@ export class RoomSessionController {
 
   destroy(): void {
     this.destroyed = true;
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('online', this.onOnline);
     this.stopPingLoop();
     this.socket?.close();
     this.socket = null;
@@ -236,6 +272,7 @@ export class RoomSessionController {
 
     if (type === 'error') {
       this.pendingMoveCount = null;
+      this.pendingRematch = false;
       this.actionError =
         typeof msg.detail === 'string'
           ? msg.detail
@@ -289,6 +326,7 @@ export class RoomSessionController {
     }
 
     if (type === 'rematch.requested') {
+      this.pendingRematch = false;
       this.applyRoomPayload(msg);
       const requester = msg.requested_by as { id?: string; nickname?: string } | undefined;
       if (requester?.id === this.playerId) {
@@ -302,6 +340,7 @@ export class RoomSessionController {
 
     if (type === 'rematch.accepted') {
       this.pendingMoveCount = null;
+      this.pendingRematch = false;
       this.actionError = null;
       this.rematchNotice = null;
       this.applyRoomPayload(msg);
@@ -309,6 +348,7 @@ export class RoomSessionController {
     }
 
     if (type === 'rematch.declined') {
+      this.pendingRematch = false;
       this.applyRoomPayload(msg);
       const decliner = msg.declined_by as { id?: string; nickname?: string } | undefined;
       this.rematchNotice =
@@ -328,8 +368,11 @@ export class RoomSessionController {
     }
 
     if (msg.room && typeof msg.room === 'object') {
-      this.room = msg.room as RoomData;
-      saveRecentRoom(this.room);
+      const incoming = msg.room as RoomData;
+      if (!this.isOlderRoomState(incoming, this.room)) {
+        this.room = incoming;
+        saveRecentRoom(this.room);
+      }
     } else if (this.room && msg.game_state && typeof msg.game_state === 'object') {
       this.room = {
         ...this.room,
@@ -337,6 +380,20 @@ export class RoomSessionController {
       };
     }
     this.emit();
+  }
+
+  private isOlderRoomState(
+    incoming: RoomData,
+    current: RoomData | null,
+  ): boolean {
+    if (!current?.game_state || !incoming.game_state) return false;
+    const inRound = Number(incoming.game_state.round ?? 0);
+    const curRound = Number(current.game_state.round ?? 0);
+    if (inRound !== curRound) return inRound < curRound;
+
+    const inMoves = Number(incoming.game_state.move_count ?? 0);
+    const curMoves = Number(current.game_state.move_count ?? 0);
+    return inMoves < curMoves;
   }
 
   private startPingLoop(): void {

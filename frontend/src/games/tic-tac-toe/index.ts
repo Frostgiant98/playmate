@@ -112,12 +112,13 @@ function render(container: HTMLElement, context: GameContext): void {
     .join('');
 
   const rematchRequestedBy = room.rematch?.requested_by ?? null;
+  const rematchDisabled = !isConnected || Boolean(context.pendingRematch);
   let rematchHtml = '';
   if (state.status === 'completed') {
     if (!rematchRequestedBy) {
       rematchHtml = `
         <div class="actions">
-          <button id="ttt-rematch-req" type="button" class="btn" ${!isConnected ? 'disabled' : ''}>
+          <button id="ttt-rematch-req" type="button" class="btn" ${rematchDisabled ? 'disabled' : ''}>
             Request Rematch
           </button>
         </div>
@@ -129,10 +130,10 @@ function render(container: HTMLElement, context: GameContext): void {
         <div class="stack">
           <p><strong>${escapeHtml(context.rematchNotice ?? 'Opponent wants a rematch!')}</strong></p>
           <div class="actions">
-            <button id="ttt-rematch-accept" type="button" class="btn" ${!isConnected ? 'disabled' : ''}>
+            <button id="ttt-rematch-accept" type="button" class="btn" ${rematchDisabled ? 'disabled' : ''}>
               Accept Rematch
             </button>
-            <button id="ttt-rematch-decline" type="button" class="btn btn-secondary" ${!isConnected ? 'disabled' : ''}>
+            <button id="ttt-rematch-decline" type="button" class="btn btn-secondary" ${rematchDisabled ? 'disabled' : ''}>
               Decline
             </button>
           </div>

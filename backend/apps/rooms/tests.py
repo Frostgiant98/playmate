@@ -128,6 +128,37 @@ class RoomApiTests(TestCase):
         self.assertEqual(join_res.status_code, 410)
         self.assertEqual(join_res.json()['error'], 'room_expired')
 
+    def test_completed_room_allows_existing_member_to_reopen(self):
+        token1, p1_id = _create_guest(self.client, 'Alice')
+        token2, p2_id = _create_guest(self.client, 'Bob')
+        create_res = self.client.post(
+            '/api/rooms/',
+            data=json.dumps({'game': 'tic-tac-toe'}),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {token1}',
+        )
+        invite_code = create_res.json()['room']['invite_code']
+
+        self.client.post(
+            f'/api/rooms/{invite_code}/join/',
+            HTTP_AUTHORIZATION=f'Bearer {token2}',
+        )
+        room = Room.objects.get(invite_code=invite_code)
+        room.status = Room.Status.COMPLETED
+        room.save(update_fields=['status'])
+
+        reopen_res = self.client.post(
+            f'/api/rooms/{invite_code}/join/',
+            HTTP_AUTHORIZATION=f'Bearer {token1}',
+        )
+        self.assertEqual(reopen_res.status_code, 200)
+        reopened = reopen_res.json()['room']
+        self.assertEqual(reopened['status'], 'completed')
+        self.assertEqual(
+            [player['id'] for player in reopened['players']],
+            [p1_id, p2_id],
+        )
+
 
 @override_settings(
     CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}

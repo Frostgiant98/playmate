@@ -18,6 +18,7 @@ export interface GameContext {
   connectionStatus?: string;
   actionError?: string | null;
   rematchNotice?: string | null;
+  pendingRematch?: boolean;
   sendMove?: (move: Record<string, unknown>) => void;
   requestRematch?: () => void;
   acceptRematch?: () => void;

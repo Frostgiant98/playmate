@@ -360,11 +360,16 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 room.rematch_requested_by_id is not None
                 and room.rematch_requested_by_id != self.player.id
             ):
-                return None, {
-                    'type': 'error',
-                    'error': 'rematch_already_pending',
-                    'detail': 'Your opponent has already requested a rematch.',
-                }
+                requester = room.rematch_requested_by
+                return {
+                    'type': 'rematch.requested',
+                    'requested_by': {
+                        'id': str(requester.id),
+                        'nickname': requester.nickname,
+                    },
+                    'round': current_round,
+                    'room': room.to_dict(),
+                }, None
 
             room.rematch_requested_by = self.player
             room.last_activity_at = timezone.now()

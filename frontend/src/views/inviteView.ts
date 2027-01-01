@@ -47,14 +47,24 @@ export function renderInviteView(
 
     if (alreadyMember) {
       saveRecentRoom(room);
+      const isHost = creator?.id === guest.player.id;
+      const statusMsg =
+        room.status === 'completed'
+          ? 'This match has finished. Reopen the room to view results or request a rematch.'
+          : room.game_state
+            ? 'Your match is already in progress.'
+            : isHost
+              ? 'You created this room. Reopen it to wait for your opponent.'
+              : 'You are already in this room.';
       container.innerHTML = `
         <section class="card stack">
           <span class="badge">${escapeHtml(manifest?.mode ?? 'multiplayer')}</span>
           <h2 class="title-lg">${escapeHtml(gameName)}</h2>
-          <p>You are already in this room as <strong>${escapeHtml(guest.player.nickname)}</strong>.</p>
+          <p>${escapeHtml(statusMsg)}</p>
+          <p class="muted">Playing as <strong>${escapeHtml(guest.player.nickname)}</strong></p>
           <div class="actions">
             <a class="btn" href="/room/${encodeURIComponent(room.invite_code)}" data-link>
-              Enter Waiting Room
+              ${room.game_state ? 'Return to Game' : 'Enter Waiting Room'}
             </a>
             <a class="btn btn-secondary" href="/" data-link>Home</a>
           </div>
@@ -166,19 +176,34 @@ export function renderInviteView(
 function renderInviteError(container: HTMLElement, err: unknown): void {
   let title = 'Invitation Unavailable';
   const detail = formatRoomError(err);
+  let canRetry = true;
 
   if (err instanceof ApiError) {
-    if (err.status === 404) title = 'Invalid Invitation';
-    if (err.status === 410) title = 'Invitation Expired';
+    if (err.status === 404) {
+      title = 'Invalid Invitation';
+      canRetry = false;
+    } else if (err.status === 410) {
+      title = 'Invitation Expired';
+      canRetry = false;
+    }
   }
 
   container.innerHTML = `
     <section class="card stack">
       <h2>${escapeHtml(title)}</h2>
       <p>${escapeHtml(detail)}</p>
-      <a class="btn" href="/" data-link>Browse Games</a>
+      <div class="actions">
+        ${canRetry ? '<button id="retry-invite-btn" type="button" class="btn">Try Again</button>' : ''}
+        <a class="btn ${canRetry ? 'btn-secondary' : ''}" href="/" data-link>Browse Games</a>
+      </div>
     </section>
   `;
+
+  container
+    .querySelector<HTMLButtonElement>('#retry-invite-btn')
+    ?.addEventListener('click', () => {
+      window.location.reload();
+    });
 }
 
 function formatRoomError(err: unknown): string {

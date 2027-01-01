@@ -18,11 +18,16 @@ export async function copyInviteLink(url: string): Promise<boolean> {
     input.setAttribute('readonly', '');
     input.style.position = 'fixed';
     input.style.opacity = '0';
+    input.style.pointerEvents = 'none';
     document.body.appendChild(input);
+    input.focus();
     input.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(input);
-    return ok;
+    input.setSelectionRange(0, input.value.length);
+    try {
+      return document.execCommand('copy');
+    } finally {
+      document.body.removeChild(input);
+    }
   } catch {
     return false;
   }
@@ -53,6 +58,12 @@ export async function shareInviteLink(
   }
 
   const waUrl = buildWhatsAppShareUrl(gameName, url);
-  window.open(waUrl, '_blank', 'noopener,noreferrer');
+  const anchor = document.createElement('a');
+  anchor.href = waUrl;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
   return 'whatsapp';
 }

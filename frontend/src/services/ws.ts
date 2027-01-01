@@ -105,6 +105,19 @@ export class ReconnectingSocket {
     return true;
   }
 
+  reconnectNow(): void {
+    if (this.manuallyClosed) return;
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN ||
+        this.socket.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    this.attempt = 0;
+    this.connect();
+  }
+
   close(): void {
     this.manuallyClosed = true;
     this.clearRetryTimer();

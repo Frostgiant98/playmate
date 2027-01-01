@@ -123,17 +123,17 @@ def join_room(request, invite_code: str):
                 status=410,
             )
 
-        if room.status == Room.Status.COMPLETED:
-            return JsonResponse(
-                {'error': 'room_completed', 'detail': 'This game room has already ended.'},
-                status=409,
-            )
-
         now = timezone.now()
         if room.has_player(player.id):
             room.last_activity_at = now
             room.save(update_fields=['last_activity_at'])
             return JsonResponse({'room': room.to_dict()}, status=200)
+
+        if room.status == Room.Status.COMPLETED:
+            return JsonResponse(
+                {'error': 'room_completed', 'detail': 'This game room has already ended.'},
+                status=409,
+            )
 
         if room.player_two_id is not None:
             return JsonResponse(

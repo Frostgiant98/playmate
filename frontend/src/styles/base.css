@@ -17,17 +17,25 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  min-height: 100dvh;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
 }
 
 .app-shell {
   max-width: 880px;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
+  padding: calc(1.25rem + env(safe-area-inset-top))
+    calc(1rem + env(safe-area-inset-right))
+    calc(2.5rem + env(safe-area-inset-bottom))
+    calc(1rem + env(safe-area-inset-left));
 }
 
 .app-header {
@@ -133,6 +141,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: 44px;
   margin-top: 0.5rem;
   padding: 0.6rem 1rem;
   border-radius: 8px;
@@ -143,6 +152,8 @@ body {
   font-weight: 600;
   border: none;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn:hover:not(:disabled) {
@@ -187,12 +198,13 @@ body {
 
 .field input {
   width: 100%;
+  min-height: 44px;
   padding: 0.65rem 0.8rem;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
-  font-size: 0.95rem;
+  font-size: 16px;
 }
 
 .field input:focus {
@@ -316,10 +328,14 @@ body {
   width: 100%;
   max-width: 340px;
   margin: 0.25rem auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .ttt-cell {
   aspect-ratio: 1 / 1;
+  min-height: 84px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -328,6 +344,8 @@ body {
   border-radius: 12px;
   cursor: pointer;
   padding: 0.65rem;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -363,4 +381,67 @@ body {
 
 .ttt-o {
   stroke: #4ade80;
+}
+
+@media (max-width: 600px) {
+  .app-header {
+    align-items: center;
+  }
+
+  .tagline {
+    flex-basis: 100%;
+  }
+
+  .game-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  .row-between {
+    align-items: center;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .actions .btn {
+    flex: 1 1 140px;
+  }
+
+  .player-row,
+  .recent-item {
+    align-items: flex-start;
+  }
+
+  .ttt-players {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ttt-board {
+    max-width: min(92vw, 340px);
+    gap: 0.45rem;
+  }
+
+  .ttt-cell {
+    min-height: 72px;
+  }
+}
+
+@media (max-width: 360px) {
+  .app-shell {
+    padding-left: calc(0.75rem + env(safe-area-inset-left));
+    padding-right: calc(0.75rem + env(safe-area-inset-right));
+  }
+
+  .ttt-players {
+    grid-template-columns: 1fr;
+  }
+
+  .ttt-cell {
+    min-height: 64px;
+  }
 }
