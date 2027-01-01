@@ -39,10 +39,17 @@ test('two-player mobile flow', async ({ browser }) => {
   await p1.waitForFunction(() => document.body.innerText.includes('Round 2'));
   await p2.waitForFunction(() => document.body.innerText.includes('Round 2'));
 
+  await p1.click('.brand');
+  await p1.waitForURL('http://127.0.0.1:5173/');
+  await p1.setViewportSize({ width: 1280, height: 800 });
+  await p1.goto(`http://127.0.0.1:5173/room/${inviteCode}`);
+  await p1.waitForSelector('#ttt-phaser-host canvas');
+
   console.log(JSON.stringify({
     inviteCode,
     player1Round2: await p1.getByText('Round 2').count(),
     player2Round2: await p2.getByText('Round 2').count(),
+    player1CanvasCount: await p1.locator('#ttt-phaser-host canvas').count(),
   }));
 
   await context1.close();

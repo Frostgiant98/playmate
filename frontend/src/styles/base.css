@@ -383,6 +383,61 @@ body {
   stroke: #4ade80;
 }
 
+.ttt-phaser-card {
+  overflow: hidden;
+}
+
+.ttt-phaser-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  touch-action: manipulation;
+}
+
+.ttt-phaser-host,
+.ttt-phaser-host canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+.ttt-accessible-grid {
+  position: absolute;
+  inset: 11.11%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 2.22%;
+  z-index: 2;
+}
+
+.ttt-accessible-cell {
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ttt-accessible-cell:disabled {
+  cursor: default;
+}
+
+.ttt-accessible-cell:focus-visible {
+  outline: 3px solid rgba(129, 140, 248, 0.9);
+  outline-offset: -3px;
+}
+
 @media (max-width: 600px) {
   .app-header {
     align-items: center;

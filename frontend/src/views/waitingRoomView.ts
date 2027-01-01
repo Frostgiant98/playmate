@@ -25,6 +25,7 @@ export function renderWaitingRoomView(
   let activeGameModule: GameModule | null = null;
   let loadingGameSlug: string | null = null;
   let mountedGameSlug: string | null = null;
+  let roomShellStarted = false;
 
   container.innerHTML = `
     <section class="card">
@@ -68,10 +69,15 @@ export function renderWaitingRoomView(
 
       const syncView = (snapshot: RoomSessionSnapshot) => {
         if (cancelled) return;
-        renderRoomShell(container, snapshot, guest.player.id);
+        const activeRoom = snapshot.room;
+        const hasStarted = Boolean(activeRoom?.game_state);
+
+        if (!hasStarted || !roomShellStarted) {
+          renderRoomShell(container, snapshot, guest.player.id);
+          roomShellStarted = hasStarted;
+        }
 
         const stageEl = container.querySelector<HTMLElement>('#game-stage');
-        const activeRoom = snapshot.room;
         if (!stageEl || !activeRoom?.game_state) return;
 
         const gameContext: GameContext = {
