@@ -29,7 +29,7 @@ def default_room_expiration():
 
 
 class Room(models.Model):
-    """Two-player game room identified by an unpredictable invite code."""
+    """Invite-based match room; Ludo uses the related four-seat table."""
 
     class Status(models.TextChoices):
         WAITING = 'waiting', 'Waiting'
@@ -100,28 +100,43 @@ class Room(models.Model):
         return True
 
     def has_player(self, player_id: uuid.UUID) -> bool:
+        if self.game_slug == 'ludo':
+            return self.ludo_seats.filter(player_id=player_id).exists() or self.player_one_id == player_id
         return player_id in {self.player_one_id, self.player_two_id}
 
     def to_dict(self) -> dict:
-        players = [
-            {
-                'id': str(self.player_one.id),
-                'nickname': self.player_one.nickname,
-                'slot': 1,
-            }
-        ]
-        if self.player_two is not None:
-            players.append(
+        if self.game_slug == 'ludo':
+            seats = list(self.ludo_seats.select_related('player').order_by('slot'))
+            players = [
                 {
-                    'id': str(self.player_two.id),
-                    'nickname': self.player_two.nickname,
-                    'slot': 2,
+                    'id': str(seat.player_id),
+                    'nickname': seat.player.nickname,
+                    'slot': seat.slot,
                 }
-            )
+                for seat in seats
+            ]
+        else:
+            players = [
+                {
+                    'id': str(self.player_one.id),
+                    'nickname': self.player_one.nickname,
+                    'slot': 1,
+                }
+            ]
+            if self.player_two is not None:
+                players.append(
+                    {
+                        'id': str(self.player_two.id),
+                        'nickname': self.player_two.nickname,
+                        'slot': 2,
+                    }
+                )
+
+        engine = game_registry.get(self.game_slug)
+        max_players = engine.metadata.max_players if engine is not None else 2
 
         game_state = self.game_state or None
         if game_state:
-            engine = game_registry.get(self.game_slug)
             public_state = getattr(engine, 'public_state', None)
             if callable(public_state):
                 game_state = public_state(game_state)
@@ -132,8 +147,9 @@ class Room(models.Model):
             'status': self.status,
             'players': players,
             'player_count': len(players),
-            'max_players': 2,
-            'is_full': len(players) >= 2,
+            'max_players': max_players,
+            'is_full': len(players) >= max_players or self.status != self.Status.WAITING,
+            'host_id': str(self.creator_id),
             'game_state': game_state,
             'rematch': {
                 'requested_by': (
@@ -146,6 +162,24 @@ class Room(models.Model):
             'last_activity_at': self.last_activity_at.isoformat(),
             'expires_at': self.expires_at.isoformat(),
         }
+
+
+class RoomSeat(models.Model):
+    """Stable numbered Ludo seat that survives reconnects and refreshes."""
+
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name='ludo_seats')
+    player = models.ForeignKey(
+        'players.GuestPlayer', on_delete=models.CASCADE, related_name='ludo_seats'
+    )
+    slot = models.PositiveSmallIntegerField()
+
+    class Meta:
+        ordering = ['slot']
+        constraints = [
+            models.UniqueConstraint(fields=['room', 'player'], name='unique_ludo_room_player'),
+            models.UniqueConstraint(fields=['room', 'slot'], name='unique_ludo_room_slot'),
+            models.CheckConstraint(condition=Q(slot__gte=1) & Q(slot__lte=4), name='ludo_slot_1_to_4'),
+        ]
 
 
 class RoomPresence(models.Model):

@@ -35,6 +35,15 @@ const GAME_CATALOGUE: RegisteredGame[] = [
   },
   {
     manifest: {
+      slug: 'ludo',
+      name: 'Ludo',
+      description: 'Race four tokens home, capture rivals and choose your dice.',
+      mode: 'turn-based',
+    },
+    load: () => import('./ludo/index.ts'),
+  },
+  {
+    manifest: {
       slug: 'dots-and-boxes',
       name: 'Dots and Boxes',
       description: 'Claim edges and complete more boxes than your opponent.',

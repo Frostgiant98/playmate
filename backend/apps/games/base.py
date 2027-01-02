@@ -20,7 +20,7 @@ class BaseGameEngine:
     metadata: GameMetadata
 
     def initial_state(self, players: list[str]) -> dict[str, Any]:
-        """Return the initial serialized game state for two players."""
+        """Return the initial serialized state for the supplied player list."""
         raise NotImplementedError
 
     def validate_move(self, state: dict[str, Any], player_id: str, move: dict[str, Any]) -> bool:

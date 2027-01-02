@@ -10,7 +10,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.games.registry import registry as game_registry
 from apps.players.auth import require_guest_player
 
-from .models import Room, generate_invite_code, get_room_ttl_seconds
+from .models import Room, RoomSeat, generate_invite_code, get_room_ttl_seconds
 
 
 def _parse_json_body(request) -> tuple[dict | None, JsonResponse | None]:
@@ -71,6 +71,8 @@ def create_room(request):
         last_activity_at=now,
         expires_at=now + timedelta(seconds=get_room_ttl_seconds()),
     )
+    if game_slug == 'ludo':
+        RoomSeat.objects.create(room=room, player=player, slot=1)
     return JsonResponse({'room': room.to_dict()}, status=201)
 
 
@@ -135,16 +137,40 @@ def join_room(request, invite_code: str):
                 status=409,
             )
 
-        if room.player_two_id is not None:
+        if room.game_slug == 'ludo' and room.status != Room.Status.WAITING:
             return JsonResponse(
-                {'error': 'room_full', 'detail': 'This room already has two players.'},
+                {'error': 'room_started', 'detail': 'This Ludo match has already started.'},
                 status=409,
             )
 
-        room.player_two = player
-        room.status = Room.Status.ACTIVE
+        if room.game_slug == 'ludo':
+            seats = list(room.ludo_seats.order_by('slot').values_list('slot', flat=True))
+            if len(seats) >= 4:
+                return JsonResponse(
+                    {'error': 'room_full', 'detail': 'All four Ludo positions are occupied.'},
+                    status=409,
+                )
+            slot = next(index for index in range(1, 5) if index not in seats)
+            RoomSeat.objects.create(room=room, player=player, slot=slot)
+            fields = []
+            if room.player_two_id is None:
+                room.player_two = player
+                fields.append('player_two')
+            # Ludo remains in the waiting room until its host starts it.
+            room.status = Room.Status.WAITING
+            fields.append('status')
+        else:
+            if room.player_two_id is not None:
+                return JsonResponse(
+                    {'error': 'room_full', 'detail': 'This room already has two players.'},
+                    status=409,
+                )
+            room.player_two = player
+            room.status = Room.Status.ACTIVE
+            fields = ['player_two', 'status']
         room.last_activity_at = now
         room.expires_at = now + timedelta(seconds=get_room_ttl_seconds())
-        room.save(update_fields=['player_two', 'status', 'last_activity_at', 'expires_at'])
+        fields.extend(['last_activity_at', 'expires_at'])
+        room.save(update_fields=fields)
 
     return JsonResponse({'room': room.to_dict()}, status=200)

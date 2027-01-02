@@ -101,7 +101,7 @@ export function renderInviteView(
       container.innerHTML = `
         <section class="card stack">
           <h2>Room Full</h2>
-          <p>This ${escapeHtml(gameName)} room already has two players.</p>
+          <p>This ${escapeHtml(gameName)} room already has all ${room.max_players} player positions filled or the match has started.</p>
           <a class="btn" href="/" data-link>Start Your Own Game</a>
         </section>
       `;

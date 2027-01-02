@@ -136,6 +136,17 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 )
             return
 
+        if msg_type == 'game.start':
+            payload, error = await self._process_game_start(content)
+            if error is not None:
+                await self.send_json(error)
+                return
+            await self.channel_layer.group_send(
+                self.room_group_name,
+                {'type': 'room.event', 'payload': payload},
+            )
+            return
+
         if msg_type in {'rematch.requested', 'rematch.request'}:
             payload, error = await self._process_rematch_request(content)
             if error is not None:
@@ -204,7 +215,9 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 .exclude(player=player)
                 .count()
             )
-            if other_connected >= 2:
+            engine = game_registry.get(room.game_slug)
+            max_players = engine.metadata.max_players if engine is not None else 2
+            if other_connected >= max_players - 1:
                 return None, 4409
 
             RoomPresence.objects.update_or_create(
@@ -225,12 +238,12 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
             ]
 
             if (
-                not room.game_state
+                room.game_slug != 'ludo'
+                and not room.game_state
                 and room.player_one_id is not None
                 and room.player_two_id is not None
                 and len(connected_ids) == 2
             ):
-                engine = game_registry.get(room.game_slug)
                 if engine is not None:
                     try:
                         room.game_state = engine.initial_state(
@@ -251,6 +264,45 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 ]
             )
             return (room, room.to_dict(), started_now, connected_ids), None
+
+    @database_sync_to_async
+    def _process_game_start(self, content: dict) -> tuple[dict | None, dict | None]:
+        if self.room is None or self.player is None:
+            return None, {'type': 'error', 'error': 'unauthorized'}
+        with transaction.atomic():
+            room = Room.objects.select_for_update().filter(pk=self.room.pk).first()
+            if room is None or room.mark_expired_if_needed():
+                return None, {'type': 'error', 'error': 'room_unavailable'}
+            if room.game_slug != 'ludo':
+                return None, {'type': 'error', 'error': 'unsupported_action'}
+            if room.creator_id != self.player.id:
+                return None, {'type': 'error', 'error': 'host_only', 'detail': 'Only the host can start this match.'}
+            if room.status != Room.Status.WAITING or room.game_state:
+                return None, {'type': 'error', 'error': 'already_started'}
+            seats = list(room.ludo_seats.order_by('slot').values_list('player_id', flat=True))
+            if len(seats) < 2:
+                return None, {'type': 'error', 'error': 'not_enough_players', 'detail': 'At least two players must join before starting.'}
+            engine = game_registry.get('ludo')
+            if engine is None:
+                return None, {'type': 'error', 'error': 'unknown_game'}
+            configuration = content.get('configuration')
+            if not isinstance(configuration, dict):
+                configuration = {}
+            try:
+                room.game_state = engine.initial_state([str(player_id) for player_id in seats], configuration=configuration)
+            except (TypeError, ValueError) as exc:
+                return None, {'type': 'error', 'error': 'invalid_configuration', 'detail': str(exc)}
+            room.status = Room.Status.ACTIVE
+            room.last_activity_at = timezone.now()
+            room.save(update_fields=['game_state', 'status', 'last_activity_at'])
+            room_dict = room.to_dict()
+            connected_ids = [str(pid) for pid in RoomPresence.objects.filter(room=room).values_list('player_id', flat=True)]
+            return {
+                'type': 'game.started',
+                'room': room_dict,
+                'game_state': room_dict['game_state'],
+                'connected_players': connected_ids,
+            }, None
 
     @database_sync_to_async
     def _unregister_presence(self, room_id, player_id, channel_name: str) -> None:

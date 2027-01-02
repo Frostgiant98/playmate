@@ -97,6 +97,8 @@ function gameArt(slug: string): string {
       return '<span class="rps-art"><i>●</i><i>▤</i><i>✂</i></span>';
     case 'connect-four':
       return '<span class="disc-board"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+    case 'ludo':
+      return '<span class="ludo-art"><i></i><i></i><i></i><i></i><b>✦</b></span>';
     default:
       return '<span class="mini-board"><i>•</i><i>•</i><i>•</i></span>';
   }

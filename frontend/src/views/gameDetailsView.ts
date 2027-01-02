@@ -38,7 +38,7 @@ export function renderGameDetailsView(
     <section class="pre-game-layout">
       <div class="game-feature">
         <div>
-          <p class="eyebrow">Two-player game</p>
+          <p class="eyebrow">${slug === 'ludo' ? '2–4 player game' : 'Two-player game'}</p>
           <h1 class="title-lg">${escapeHtml(manifest.name)}</h1>
           <p>${escapeHtml(manifest.description)}</p>
         </div>
@@ -141,6 +141,9 @@ function gameFeatureArt(slug: string): string {
   }
   if (slug === 'connect-four') {
     return '<span class="disc-board"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+  }
+  if (slug === 'ludo') {
+    return '<span class="ludo-art"><i></i><i></i><i></i><i></i><b>✦</b></span>';
   }
   return '<span class="mini-board"><i>•</i><i>•</i><i>•</i></span>';
 }

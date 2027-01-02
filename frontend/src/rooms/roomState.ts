@@ -255,6 +255,19 @@ export class RoomSessionController {
     return moveId;
   }
 
+  startGame(configuration: Record<string, unknown>): void {
+    if (this.connectionStatus !== 'connected') {
+      this.actionError = 'Reconnect before starting the match.';
+      this.emit();
+      return;
+    }
+    this.actionError = null;
+    if (!this.socket?.sendJson({ type: 'game.start', configuration })) {
+      this.actionError = 'Not connected to room.';
+    }
+    this.emit();
+  }
+
   requestRematch(bestOf?: 3 | 5): void {
     const round = this.room?.game_state?.round;
     this.actionError = null;

@@ -21,6 +21,7 @@ export interface GameContext {
   pendingRematch?: boolean;
   pendingMoveIds?: readonly string[];
   sendMove?: (move: Record<string, unknown>) => string | undefined;
+  startGame?: (configuration: Record<string, unknown>) => void;
   requestRematch?: (bestOf?: 3 | 5) => void;
   acceptRematch?: (bestOf?: 3 | 5) => void;
   declineRematch?: () => void;

@@ -2,6 +2,7 @@ from dataclasses import asdict
 
 from .base import BaseGameEngine, GameMetadata
 from .connect_four import ConnectFourEngine
+from .ludo import LudoEngine
 from .rock_paper_scissors import RockPaperScissorsEngine
 from .tic_tac_toe import TicTacToeEngine
 
@@ -43,5 +44,6 @@ registry = GameRegistry()
 registry.register(TicTacToeEngine())
 registry.register(RockPaperScissorsEngine())
 registry.register(ConnectFourEngine())
+registry.register(LudoEngine())
 for _game_meta in STUB_GAMES:
     registry.register(_StubGameEngine(_game_meta))

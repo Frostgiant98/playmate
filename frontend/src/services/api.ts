@@ -19,7 +19,7 @@ export interface GuestIdentityResponse {
 export interface RoomPlayer {
   id: string;
   nickname: string;
-  slot: 1 | 2;
+  slot: 1 | 2 | 3 | 4;
 }
 
 export type RoomStatus = 'waiting' | 'active' | 'completed' | 'expired';
@@ -32,6 +32,7 @@ export interface RoomData {
   player_count: number;
   max_players: number;
   is_full: boolean;
+  host_id?: string;
   game_state?: Record<string, unknown> | null;
   rematch?: { requested_by: string | null };
   created_at: string;
