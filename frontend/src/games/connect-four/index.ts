@@ -1,4 +1,4 @@
-import { GameAudio } from '../../phaser/audio';
+import { sharedGameAudio } from '../../phaser/audio';
 import { createManagedPhaserGame, type ManagedPhaserGame } from '../../phaser/createGame';
 import { escapeHtml } from '../../utils/html';
 import type { GameContext, GameModule } from '../types';
@@ -59,11 +59,10 @@ let sceneApi: {
 } | null = null;
 let creationPromise: Promise<void> | null = null;
 let lastSoundSignature = '';
+let lastTurnSoundSignature = '';
 let optimisticColumn: number | null = null;
 let optimisticMoveId: string | null = null;
-let c4Muted = window.localStorage.getItem('playmate_c4_muted') === '1';
-const audio = new GameAudio();
-audio.setMuted(c4Muted);
+const audio = sharedGameAudio;
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
@@ -156,8 +155,8 @@ function mountShell(
     <section class="c4-card">
       <div class="c4-toolbar">
         <div class="c4-game-mark"><span aria-hidden="true">●</span><span>FOUR IN A ROW</span><span id="c4-round-badge" class="c4-round">ROUND ${state.round}</span></div>
-        <button id="c4-mute-btn" type="button" class="c4-mute-btn" aria-label="${c4Muted ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${c4Muted}">
-          ${c4Muted ? '♪̸' : '♪'}
+        <button id="c4-mute-btn" type="button" class="c4-mute-btn" aria-label="${audio.isMuted ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${audio.isMuted}">
+          ${audio.isMuted ? '♪̸' : '♪'}
         </button>
       </div>
       <div class="c4-players">
@@ -186,15 +185,14 @@ function mountShell(
 
   container.querySelector<HTMLButtonElement>('#c4-mute-btn')?.addEventListener('click', (event) => {
     const button = event.currentTarget as HTMLButtonElement;
-    c4Muted = !c4Muted;
-    audio.setMuted(c4Muted);
-    window.localStorage.setItem('playmate_c4_muted', c4Muted ? '1' : '0');
-    button.setAttribute('aria-pressed', String(c4Muted));
-    button.setAttribute('aria-label', c4Muted ? 'Unmute sounds' : 'Mute sounds');
-    button.textContent = c4Muted ? '♪̸' : '♪';
-    if (!c4Muted) {
+    const muted = !audio.isMuted;
+    audio.setMuted(muted);
+    button.setAttribute('aria-pressed', String(muted));
+    button.setAttribute('aria-label', muted ? 'Unmute sounds' : 'Mute sounds');
+    button.textContent = muted ? '♪̸' : '♪';
+    if (!muted) {
       audio.activate();
-      audio.play('move');
+      audio.play('button');
     }
   });
 
@@ -390,6 +388,7 @@ function submitColumn(container: HTMLElement, column: number): void {
   updateShell(container, optimisticContext, optimisticState);
   sceneApi?.updateState(optimisticContext);
   audio.activate();
+  audio.play('move');
   const moveId = latestContext?.sendMove?.({ column });
   if (!moveId) {
     if (optimisticMoveId === localPendingId) {
@@ -466,16 +465,21 @@ function renderRematch(
 }
 
 function playStateSound(context: GameContext, state: ConnectFourState): void {
+  const turnSignature = `${state.round}:${state.turn}:${state.status}`;
+  if (state.status === 'active' && turnSignature !== lastTurnSoundSignature) {
+    if (lastTurnSoundSignature && state.round !== Number(lastTurnSoundSignature.split(':')[0])) audio.play('game_start');
+    else audio.play('turn');
+    lastTurnSoundSignature = turnSignature;
+  }
   if (!state.last_move && state.status !== 'completed') return;
   const signature = `${state.round}:${state.move_count}:${state.status}:${state.winner ?? ''}:${state.is_draw}`;
   if (signature === lastSoundSignature) return;
   lastSoundSignature = signature;
 
-  audio.activate();
   if (state.status === 'completed') {
     audio.play(state.is_draw ? 'draw' : state.winner === context.playerId ? 'win' : 'lose');
   } else if (state.last_move) {
-    audio.play(state.last_move.player_id === context.playerId ? 'move' : 'opponent_move');
+    if (state.last_move.player_id !== context.playerId) audio.play('opponent_move');
   }
 }
 
@@ -733,6 +737,7 @@ const connectFourModule: GameModule = {
     sceneApi = null;
     creationPromise = null;
     lastSoundSignature = '';
+    lastTurnSoundSignature = '';
     audio.destroy();
     rootEl = null;
     latestContext = null;

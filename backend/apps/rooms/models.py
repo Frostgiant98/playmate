@@ -205,3 +205,27 @@ class RoomPresence(models.Model):
                 name='unique_room_player_presence',
             )
         ]
+
+
+class LudoTurnEvent(models.Model):
+    """Idempotent record of one validated or rejected completed Ludo turn."""
+
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name='ludo_turn_events')
+    player = models.ForeignKey(
+        'players.GuestPlayer', on_delete=models.CASCADE, related_name='ludo_turn_events'
+    )
+    event_id = models.CharField(max_length=64)
+    expected_version = models.PositiveIntegerField()
+    turn_id = models.PositiveIntegerField()
+    payload = models.JSONField(default=dict)
+    accepted = models.BooleanField(default=False)
+    error_detail = models.CharField(max_length=240, blank=True, default='')
+    result_version = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['room', 'event_id'], name='unique_ludo_turn_event'),
+        ]
+        indexes = [models.Index(fields=['room', 'player', 'created_at'], name='ludo_turn_rate_idx')]

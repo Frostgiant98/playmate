@@ -20,11 +20,24 @@ export interface GameContext {
   rematchNotice?: string | null;
   pendingRematch?: boolean;
   pendingMoveIds?: readonly string[];
+  pendingLudoTurn?: LudoTurnSubmission | null;
   sendMove?: (move: Record<string, unknown>) => string | undefined;
+  submitLudoTurn?: (turn: LudoTurnSubmission) => boolean;
   startGame?: (configuration: Record<string, unknown>) => void;
   requestRematch?: (bestOf?: 3 | 5) => void;
   acceptRematch?: (bestOf?: 3 | 5) => void;
   declineRematch?: () => void;
+}
+
+export interface LudoTurnSubmission {
+  event_id: string;
+  game: 'ludo';
+  room_id: string;
+  player_id: string;
+  expected_version: number;
+  turn_id: number;
+  rolls: number[][];
+  moves: Array<{ roll_index: number; die_index: number; colour: string; token: number }>;
 }
 
 export interface GameModule {

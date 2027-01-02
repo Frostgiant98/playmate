@@ -32,6 +32,7 @@ export function renderWaitingRoomView(
     two_player_mode: 'single',
     host_colour: 'red',
     dice_mode: 'single',
+    capture_reward: 'continue',
   };
   setActiveRoom(inviteCode);
 
@@ -131,7 +132,9 @@ export function renderWaitingRoomView(
           rematchNotice: snapshot.rematchNotice,
           pendingRematch: snapshot.pendingRematch,
           pendingMoveIds: snapshot.pendingMoveIds,
+          pendingLudoTurn: snapshot.pendingLudoTurn,
           sendMove: (move) => controller?.sendMove(move),
+          submitLudoTurn: (turn) => controller?.submitLudoTurn(turn) ?? false,
           startGame: (configuration) => controller?.startGame(configuration),
           requestRematch: (bestOf) => controller?.requestRematch(bestOf),
           acceptRematch: (bestOf) => controller?.acceptRematch(bestOf),
@@ -163,6 +166,8 @@ export function renderWaitingRoomView(
               rematchNotice: latest.rematchNotice,
               pendingRematch: latest.pendingRematch,
               pendingMoveIds: latest.pendingMoveIds,
+              pendingLudoTurn: latest.pendingLudoTurn,
+              submitLudoTurn: (turn) => controller?.submitLudoTurn(turn) ?? false,
             });
           }
         });
@@ -201,7 +206,7 @@ function renderRoomShell(
   snapshot: RoomSessionSnapshot,
   currentPlayerId: string,
   startGame: (configuration: Record<string, unknown>) => void,
-  ludoConfiguration: { two_player_mode: string; host_colour: string; dice_mode: string },
+  ludoConfiguration: { two_player_mode: string; host_colour: string; dice_mode: string; capture_reward: string },
   ludoStartPending: boolean,
   markLudoStartPending: () => void,
 ): void {
@@ -274,6 +279,7 @@ function renderRoomShell(
                   <label class="field" id="ludo-host-colour-field"><span id="ludo-host-colour-label" class="field-label">Host colour</span><select id="ludo-host-colour" ${isHost ? '' : 'disabled'}>${['red', 'green', 'yellow', 'blue'].map((colour) => `<option value="${colour}" ${ludoConfiguration.host_colour === colour ? 'selected' : ''}>${colour[0].toUpperCase()}${colour.slice(1)}</option>`).join('')}</select></label>
                 </fieldset>` : `<p class="ludo-ownership-note">${room.player_count} players · one colour and four tokens each.</p>`}
                 <label class="field ludo-dice-field"><span class="field-label">Dice mode</span><select id="ludo-dice-mode" ${isHost ? '' : 'disabled'}><option value="single" ${ludoConfiguration.dice_mode === 'single' ? 'selected' : ''}>Single die</option><option value="double" ${ludoConfiguration.dice_mode === 'double' ? 'selected' : ''}>Double dice</option></select></label>
+                <label class="field ludo-dice-field"><span class="field-label">Capture Reward</span><select id="ludo-capture-reward" ${isHost ? '' : 'disabled'}><option value="continue" ${ludoConfiguration.capture_reward === 'continue' ? 'selected' : ''}>Continue · capturing token stays on board</option><option value="qualify" ${ludoConfiguration.capture_reward === 'qualify' ? 'selected' : ''}>Qualify · capturing token counts home</option></select></label>
                 <p id="ludo-ownership-preview" class="ludo-ownership-note">${ludoOwnershipPreview(room.player_count, ludoConfiguration)}</p>
                 ${snapshot.actionError ? `<p class="error-text">${escapeHtml(snapshot.actionError)}</p>` : ''}
                 ${isHost ? `<button id="ludo-start-btn" class="btn" type="button" ${ludoCanStart ? '' : 'disabled'}>${room.player_count >= 2 ? `Start match · ${room.player_count} players` : 'Waiting for a second player'}</button>` : `<p class="muted">The host will start the match when ready.</p>`}
@@ -346,6 +352,7 @@ function renderRoomShell(
       const modeSelect = container.querySelector<HTMLSelectElement>('#ludo-two-player-mode');
       const colourSelect = container.querySelector<HTMLSelectElement>('#ludo-host-colour');
       const diceSelect = container.querySelector<HTMLSelectElement>('#ludo-dice-mode');
+      const captureRewardSelect = container.querySelector<HTMLSelectElement>('#ludo-capture-reward');
       const colourField = container.querySelector<HTMLElement>('#ludo-host-colour-field');
       const colourLabel = container.querySelector<HTMLElement>('#ludo-host-colour-label');
       const preview = container.querySelector<HTMLElement>('#ludo-ownership-preview');
@@ -353,6 +360,7 @@ function renderRoomShell(
         if (modeSelect) ludoConfiguration.two_player_mode = modeSelect.value;
         if (colourSelect) ludoConfiguration.host_colour = colourSelect.value;
         if (diceSelect) ludoConfiguration.dice_mode = diceSelect.value;
+        if (captureRewardSelect) ludoConfiguration.capture_reward = captureRewardSelect.value;
         if (colourField) colourField.hidden = false;
         if (colourLabel) colourLabel.textContent = ludoConfiguration.two_player_mode === 'diagonal' ? 'Host diagonal pair' : 'Host colour';
         if (preview) preview.textContent = ludoOwnershipPreview(room.player_count, ludoConfiguration);
@@ -360,6 +368,7 @@ function renderRoomShell(
       modeSelect?.addEventListener('change', syncLudoConfig);
       colourSelect?.addEventListener('change', syncLudoConfig);
       diceSelect?.addEventListener('change', syncLudoConfig);
+      captureRewardSelect?.addEventListener('change', syncLudoConfig);
       syncLudoConfig();
       container.querySelector<HTMLButtonElement>('#ludo-start-btn')?.addEventListener('click', () => {
         markLudoStartPending();
@@ -389,16 +398,17 @@ function renderLudoSeat(
 
 function ludoOwnershipPreview(
   playerCount: number,
-  configuration: { two_player_mode: string; host_colour: string; dice_mode: string },
+  configuration: { two_player_mode: string; host_colour: string; dice_mode: string; capture_reward: string },
 ): string {
-  const dice = configuration.dice_mode === 'double' ? 'Two dice roll independently; use each die once. A six or doubles gives one bonus roll.' : 'One six-sided die; rolling a six gives one bonus roll.';
-  if (playerCount !== 2) return `${playerCount} players · one colour and four tokens each. ${dice}`;
+  const dice = configuration.dice_mode === 'double' ? 'Two dice can be used independently; only double six earns a bonus roll.' : 'One six-sided die; rolling a six earns a bonus roll.';
+  const capture = configuration.capture_reward === 'qualify' ? 'Captures qualify your token as home.' : 'Capturing token stays on its new square.';
+  if (playerCount !== 2) return `${playerCount} players · one colour and four tokens each. ${dice} ${capture}`;
   if (configuration.two_player_mode === 'diagonal') {
     const opposites: Record<string, string> = { red: 'yellow', yellow: 'red', green: 'blue', blue: 'green' };
-    return `Host controls ${configuration.host_colour} + ${opposites[configuration.host_colour]}; opponent controls the other diagonal pair. Eight tokens each. ${dice}`;
+    return `Host controls ${configuration.host_colour} + ${opposites[configuration.host_colour]}; opponent controls the other diagonal pair. Eight tokens each. ${dice} ${capture}`;
   }
   const opposites: Record<string, string> = { red: 'yellow', yellow: 'red', green: 'blue', blue: 'green' };
-  return `Host controls ${configuration.host_colour}; opponent controls ${opposites[configuration.host_colour]}. Four tokens each. ${dice}`;
+  return `Host controls ${configuration.host_colour}; opponent controls ${opposites[configuration.host_colour]}. Four tokens each. ${dice} ${capture}`;
 }
 
 function renderConnectionBadge(

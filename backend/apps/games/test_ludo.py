@@ -62,13 +62,93 @@ class LudoEngineTests(SimpleTestCase):
 
         state = self.engine.initial_state([self.p1, self.p2], {'dice_mode': 'double'})
         state['tokens']['red'][0] = 3
-        with patch('apps.games.ludo.secrets.randbelow', side_effect=[4, 4]):
+        with patch('apps.games.ludo.secrets.randbelow', side_effect=[5, 5]):
             state = self.engine.apply_move(state, self.p1, {'action': 'roll'})
+        self.assertEqual(state['dice_values'], [6, 6])
         self.assertTrue(state['extra_turn_pending'])
         state = self.engine.apply_move(state, self.p1, {'action': 'move', 'colour': 'red', 'token': 0, 'die_index': 0})
         state = self.engine.apply_move(state, self.p1, {'action': 'move', 'colour': 'red', 'token': 0, 'die_index': 1})
         self.assertEqual(state['turn'], self.p1)
         self.assertTrue(state['can_roll'] if 'can_roll' in state else not state['dice_values'])
+
+    def test_double_single_six_does_not_grant_bonus(self):
+        state = self.engine.initial_state([self.p1, self.p2], {'dice_mode': 'double'})
+        state['tokens']['red'][0] = 3
+        with patch('apps.games.ludo.secrets.randbelow', side_effect=[5, 1]):
+            state = self.engine.apply_move(state, self.p1, {'action': 'roll'})
+        self.assertEqual(state['dice_values'], [6, 2])
+        self.assertFalse(state['extra_turn_pending'])
+        state = self.engine.apply_move(state, self.p1, {'action': 'move', 'colour': 'red', 'token': 0, 'die_index': 0})
+        state = self.engine.apply_move(state, self.p1, {'action': 'move', 'colour': 'red', 'token': 0, 'die_index': 1})
+        self.assertEqual(state['turn'], self.p2)
+
+    def test_double_bonus_requires_two_sixes(self):
+        for values in ([6, 2], [6, 4], [2, 6], [4, 6], [3, 5], [5, 3]):
+            with self.subTest(values=values):
+                state = self.engine.initial_state([self.p1, self.p2], {'dice_mode': 'double'})
+                state['tokens']['red'][0] = 0
+                with patch('apps.games.ludo.secrets.randbelow', side_effect=[value - 1 for value in values]):
+                    state = self.engine.apply_move(state, self.p1, {'action': 'roll'})
+                self.assertFalse(state['extra_turn_pending'])
+
+        state = self.engine.initial_state([self.p1, self.p2], {'dice_mode': 'double'})
+        state['tokens']['red'][0] = 0
+        with patch('apps.games.ludo.secrets.randbelow', side_effect=[5, 5]):
+            state = self.engine.apply_move(state, self.p1, {'action': 'roll'})
+        self.assertTrue(state['extra_turn_pending'])
+
+    def test_completed_turn_replays_and_versions_authoritative_state(self):
+        state = self.engine.initial_state([self.p1, self.p2])
+        state['tokens']['red'][0] = 0
+        result, moves = self.engine.apply_completed_turn(
+            state, self.p1, [[2]],
+            [{'roll_index': 0, 'die_index': 0, 'colour': 'red', 'token': 0}],
+        )
+        self.assertEqual(result['tokens']['red'][0], 2)
+        self.assertEqual(result['turn'], self.p2)
+        self.assertEqual(result['version'], 1)
+        self.assertEqual(len(moves), 1)
+
+    def test_completed_turn_skips_roll_with_no_legal_moves(self):
+        state = self.engine.initial_state([self.p1, self.p2])
+        result, moves = self.engine.apply_completed_turn(state, self.p1, [[2]], [])
+        self.assertEqual(result['turn'], self.p2)
+        self.assertEqual(moves, [])
+
+    def test_completed_turn_requires_all_usable_dice_and_bonus_roll(self):
+        state = self.engine.initial_state([self.p1, self.p2])
+        with self.assertRaises(ValueError):
+            self.engine.apply_completed_turn(state, self.p1, [[6]], [])
+        result, _ = self.engine.apply_completed_turn(
+            state, self.p1, [[6], [2]],
+            [
+                {'roll_index': 0, 'die_index': 0, 'colour': 'red', 'token': 0},
+                {'roll_index': 1, 'die_index': 0, 'colour': 'red', 'token': 0},
+            ],
+        )
+        self.assertEqual(result['turn'], self.p2)
+        self.assertEqual(result['tokens']['red'][0], 2)
+
+    def test_qualify_capture_returns_opponent_and_counts_capturer_home(self):
+        state = self.engine.initial_state([self.p1, self.p2], {'capture_reward': 'qualify'})
+        state['tokens']['red'][0] = 0
+        state['tokens']['green'][0] = 45
+        state['dice_values'] = [6]
+        state['dice_used'] = [False]
+        state = self.engine.apply_move(state, self.p1, {'action': 'move', 'colour': 'red', 'token': 0, 'die_index': 0})
+        self.assertEqual(state['tokens']['red'][0], 57)
+        self.assertEqual(state['tokens']['green'][0], -1)
+        self.assertEqual(self.engine.public_state(state)['completed_tokens'][self.p1], 1)
+
+    def test_qualify_capture_can_complete_the_win_condition(self):
+        state = self.engine.initial_state([self.p1, self.p2], {'capture_reward': 'qualify'})
+        state['tokens']['red'] = [0, 56, 56, 56]
+        state['tokens']['green'][0] = 45
+        state['dice_values'] = [6]
+        state['dice_used'] = [False]
+        state = self.engine.apply_move(state, self.p1, {'action': 'move', 'colour': 'red', 'token': 0, 'die_index': 0})
+        self.assertEqual(state['status'], 'completed')
+        self.assertEqual(state['winner'], self.p1)
 
     def test_captures_unsafe_tokens_and_safe_squares_protect(self):
         state = self.engine.initial_state([self.p1, self.p2, self.p3, self.p4])

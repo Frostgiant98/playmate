@@ -1,4 +1,4 @@
-import { GameAudio } from '../../phaser/audio';
+import { sharedGameAudio } from '../../phaser/audio';
 import { tweenInScale } from '../../phaser/animations';
 import { createManagedPhaserGame, type ManagedPhaserGame } from '../../phaser/createGame';
 import { escapeHtml } from '../../utils/html';
@@ -32,13 +32,12 @@ let sceneApi: {
 let creationPromise: Promise<void> | null = null;
 let mountedSignature = '';
 let shellSignature = '';
-const audio = new GameAudio();
+const audio = sharedGameAudio;
 let lastSoundSignature = '';
+let lastTurnSoundSignature = '';
 let lastRound = 1;
 let optimisticCell: number | null = null;
 let optimisticMoveId: string | null = null;
-const storedMute = window.localStorage.getItem('playmate_ttt_muted') === '1';
-audio.setMuted(storedMute);
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
@@ -116,8 +115,8 @@ function mountShell(
   container.innerHTML = `
     <section class="card ttt-phaser-card stack">
       <div class="ttt-toolbar">
-        <button id="ttt-mute-btn" type="button" class="ttt-mute-btn" aria-label="${storedMute ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${storedMute}">
-          ${storedMute ? 'Sound off' : 'Sound on'}
+        <button id="ttt-mute-btn" type="button" class="ttt-mute-btn" aria-label="${audio.isMuted ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${audio.isMuted}">
+          ${audio.isMuted ? 'Sound off' : 'Sound on'}
         </button>
       </div>
       <div class="ttt-players">
@@ -145,13 +144,12 @@ function mountShell(
     const button = event.currentTarget as HTMLButtonElement;
     const muted = !audio.isMuted;
     audio.setMuted(muted);
-    window.localStorage.setItem('playmate_ttt_muted', muted ? '1' : '0');
     button.textContent = muted ? 'Sound off' : 'Sound on';
     button.setAttribute('aria-label', muted ? 'Unmute sounds' : 'Mute sounds');
     button.setAttribute('aria-pressed', String(muted));
     if (!muted) {
       audio.activate();
-      audio.play('move');
+      audio.play('button');
     }
   });
 
@@ -169,6 +167,8 @@ function mountShell(
           || state.board[cell] !== null
           || optimisticMoveId
         ) return;
+        audio.activate();
+        audio.play('accepted');
         const inputReceivedAt = performance.now();
         optimisticCell = cell;
         button.dataset.optimistic = state.marks[context.playerId ?? ''] ?? 'X';
@@ -381,7 +381,13 @@ function renderRematchArea(
   });
 }
 
-function playStateSound(_context: GameContext, state: TicTacToeState): void {
+function playStateSound(context: GameContext, state: TicTacToeState): void {
+  const turnSignature = `${state.round}:${state.turn}:${state.status}`;
+  if (state.status === 'active' && turnSignature !== lastTurnSoundSignature) {
+    if (lastTurnSoundSignature && state.round !== Number(lastTurnSoundSignature.split(':')[0])) audio.play('game_start');
+    else audio.play('turn');
+    lastTurnSoundSignature = turnSignature;
+  }
   if (!state.last_move && state.status !== 'completed') return;
   const signature = `${state.round}:${state.move_count}:${state.status}:${state.winner ?? ''}:${state.is_draw}`;
   if (lastSoundSignature === signature) return;
@@ -391,15 +397,13 @@ function playStateSound(_context: GameContext, state: TicTacToeState): void {
     audio.play(
       state.is_draw
         ? 'draw'
-        : state.winner === _context.playerId
+        : state.winner === context.playerId
           ? 'win'
           : 'lose',
     );
-  } else if (state.last_move) {
+  } else if (state.last_move && state.last_move.player_id !== context.playerId) {
     audio.play(
-      state.last_move.player_id === _context.playerId
-        ? 'move'
-        : 'opponent_move',
+      'opponent_move',
     );
   }
 }
@@ -495,6 +499,8 @@ async function ensurePhaserGame(
               || state.board[index] !== null
               || optimisticMoveId
             ) return;
+            audio.activate();
+            audio.play('accepted');
             optimisticCell = index;
             const moveId = nextContext.sendMove?.({ cell: index });
             if (!moveId) {
@@ -659,6 +665,7 @@ const ticTacToeModule: GameModule = {
     mountedSignature = '';
     shellSignature = '';
     lastSoundSignature = '';
+    lastTurnSoundSignature = '';
     lastRound = 1;
     audio.destroy();
     rootEl = null;

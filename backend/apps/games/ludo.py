@@ -7,9 +7,9 @@ and must land exactly on 56; overshoots are illegal.
 
 Dice: single-die mode grants one move opportunity. In double-dice mode each die
 is independently usable once, in either order, and the same token may use both.
-A die with no legal move is skipped automatically. Any six or a pair of doubles
-grants one bonus roll after all usable dice have been spent; six and doubles do
-not stack, and there is no three-sixes penalty. Roll values are generated here.
+A die with no legal move is skipped automatically. A six grants one bonus roll
+in single-die mode; only 6+6 grants one in double-dice mode. Rolls are supplied
+to and replayed by the backend in a completed-turn event.
 
 Captures: landing on an unsafe shared-track square sends every opposing-player
 token there to its yard. Start/star safe squares protect every token. Two or
@@ -20,6 +20,7 @@ when every token of every colour they own reaches progress 56.
 
 from copy import deepcopy
 import secrets
+import time
 from typing import Any
 
 from .base import BaseGameEngine, GameMetadata
@@ -31,6 +32,9 @@ OPPOSITE = {'red': 'yellow', 'yellow': 'red', 'green': 'blue', 'blue': 'green'}
 SAFE_SQUARES = frozenset((0, 8, 13, 21, 26, 34, 39, 47))
 TOKENS_PER_COLOUR = 4
 HOME_PROGRESS = 56
+QUALIFIED_PROGRESS = 57
+MAX_ROLLS_PER_TURN = 12
+MAX_MOVES_PER_TURN = 24
 
 
 class LudoEngine(BaseGameEngine):
@@ -73,6 +77,9 @@ class LudoEngine(BaseGameEngine):
             'winner': None,
             'last_move': None,
             'move_count': 0,
+            'version': 0,
+            'turn_id': 1,
+            'turn_started_at_ms': int(time.time() * 1000),
         }
 
     def validate_move(self, state: dict[str, Any], player_id: str, move: dict[str, Any]) -> bool:
@@ -98,7 +105,10 @@ class LudoEngine(BaseGameEngine):
                 'values': values,
                 'total': sum(values),
             }
-            result['extra_turn_pending'] = 6 in values or (len(values) == 2 and values[0] == values[1])
+            result['extra_turn_pending'] = (
+                (len(values) == 1 and values[0] == 6)
+                or (len(values) == 2 and values == [6, 6])
+            )
             for index, die in enumerate(values):
                 if not self._legal_moves_for_die(result, player_id, die, index):
                     result['dice_used'][index] = True
@@ -124,9 +134,13 @@ class LudoEngine(BaseGameEngine):
                     if result['owners'][enemy_colour] == player_id:
                         continue
                     for enemy_token, enemy_progress in enumerate(result['tokens'][enemy_colour]):
-                        if 0 <= enemy_progress <= 50 and self._track_index(enemy_colour, enemy_progress) == landing:
+                        if 0 <= enemy_progress <= 51 and self._track_index(enemy_colour, enemy_progress) == landing:
                             result['tokens'][enemy_colour][enemy_token] = -1
                             capture.append({'colour': enemy_colour, 'token': enemy_token})
+
+        qualified_capture = bool(capture) and result['configuration'].get('capture_reward') == 'qualify'
+        if qualified_capture:
+            result['tokens'][colour][token_index] = QUALIFIED_PROGRESS
 
         result['dice_used'][die_index] = True
         result['last_move'] = {
@@ -138,9 +152,10 @@ class LudoEngine(BaseGameEngine):
             'from': token_progress,
             'to': destination,
             'captures': capture,
+            'qualified_capture': qualified_capture,
         }
         owned_colours = result['player_colours'][player_id]
-        if all(position == HOME_PROGRESS for c in owned_colours for position in result['tokens'][c]):
+        if all(position >= HOME_PROGRESS for c in owned_colours for position in result['tokens'][c]):
             result['status'] = 'completed'
             result['winner'] = player_id
             result['dice_values'] = []
@@ -155,6 +170,116 @@ class LudoEngine(BaseGameEngine):
         self._settle_dice(result)
         return result
 
+    def apply_completed_turn(
+        self,
+        state: dict[str, Any],
+        player_id: str,
+        rolls: list[list[int]],
+        moves: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Replay one complete client-played turn without trusting a final board.
+
+        Each roll is one number in single-die mode or a pair in double-dice
+        mode. Each move names its ``roll_index`` and ``die_index``. The method
+        consumes all legal dice and follows bonus-roll rules before accepting.
+        """
+        if not isinstance(rolls, list) or not 1 <= len(rolls) <= MAX_ROLLS_PER_TURN:
+            raise ValueError('A turn must contain a reasonable number of dice rolls.')
+        if not isinstance(moves, list) or len(moves) > MAX_MOVES_PER_TURN:
+            raise ValueError('A turn contains too many token moves.')
+        if state.get('status') != 'active' or state.get('turn') != player_id:
+            raise ValueError('It is not your active turn.')
+        if state.get('dice_values'):
+            raise ValueError('The authoritative state already has an unfinished roll.')
+
+        result = deepcopy(state)
+        prior_turn_id = int(state.get('turn_id', 1))
+        move_index = 0
+        replayed: list[dict[str, Any]] = []
+        dice_count = 1 if result['configuration']['dice_mode'] == 'single' else 2
+
+        for roll_index, values in enumerate(rolls):
+            if result.get('status') != 'active' or result.get('turn') != player_id:
+                raise ValueError('The submitted turn continues after the player turn ended.')
+            if not isinstance(values, list) or len(values) != dice_count:
+                raise ValueError('Dice results do not match this room’s dice mode.')
+            if any(isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 6 for value in values):
+                raise ValueError('Dice results must each be between one and six.')
+
+            result['roll_count'] = int(result.get('roll_count', 0)) + 1
+            result['move_count'] = int(result.get('move_count', 0)) + 1
+            result['dice_values'] = list(values)
+            result['dice_used'] = [False] * dice_count
+            result['last_roll'] = {
+                'id': result['roll_count'],
+                'player_id': player_id,
+                'values': list(values),
+                'total': sum(values),
+            }
+            result['extra_turn_pending'] = (
+                (dice_count == 1 and values[0] == 6)
+                or (dice_count == 2 and values == [6, 6])
+            )
+            for die_index, die in enumerate(values):
+                if not self._legal_moves_for_die(result, player_id, die, die_index):
+                    result['dice_used'][die_index] = True
+            # A roll with no legal die must immediately pass (or grant its
+            # configured bonus roll), matching normal interactive play.
+            self._settle_dice(result)
+
+            while move_index < len(moves):
+                move = moves[move_index]
+                if not isinstance(move, dict):
+                    raise ValueError('Each token move must be an object.')
+                move_roll_index = move.get('roll_index')
+                if isinstance(move_roll_index, bool) or not isinstance(move_roll_index, int):
+                    raise ValueError('Each token move must name its roll index.')
+                if move_roll_index < roll_index:
+                    raise ValueError('Token moves must be submitted in roll order.')
+                if move_roll_index > roll_index:
+                    break
+                action = {
+                    'action': 'move',
+                    'colour': move.get('colour'),
+                    'token': move.get('token'),
+                    'die_index': move.get('die_index'),
+                }
+                result = self.apply_move(result, player_id, action)
+                if result.get('last_move'):
+                    replayed.append(deepcopy(result['last_move']))
+                move_index += 1
+                if result.get('status') == 'completed':
+                    break
+
+            if result.get('status') == 'completed':
+                if move_index != len(moves) or roll_index != len(rolls) - 1:
+                    raise ValueError('The submitted turn continues after the game was won.')
+                break
+
+            if result.get('dice_values'):
+                raise ValueError('Every usable die must be spent before a new roll.')
+            if result.get('turn') != player_id and roll_index != len(rolls) - 1:
+                raise ValueError('The submitted turn contains rolls after turn progression.')
+            if result.get('turn') == player_id and roll_index == len(rolls) - 1:
+                raise ValueError('The bonus turn must include its next roll.')
+
+        if move_index != len(moves):
+            raise ValueError('A submitted token move refers to a missing roll.')
+        if result.get('status') == 'active' and result.get('turn') == player_id:
+            raise ValueError('The completed turn still belongs to this player.')
+
+        result['version'] = int(state.get('version', 0)) + 1
+        if result.get('status') == 'active':
+            result['turn_id'] = prior_turn_id + 1
+            result['turn_started_at_ms'] = int(time.time() * 1000)
+        result['last_turn'] = {
+            'player_id': player_id,
+            'turn_id': prior_turn_id,
+            'rolls': deepcopy(rolls),
+            'moves': replayed,
+        }
+        return result, replayed
+
     def public_state(self, state: dict[str, Any]) -> dict[str, Any]:
         public = deepcopy(state)
         player_id = state.get('turn')
@@ -166,6 +291,10 @@ class LudoEngine(BaseGameEngine):
         public['legal_moves'] = legal_moves
         public['can_roll'] = state.get('status') == 'active' and not state.get('dice_values')
         public['safe_squares'] = sorted(SAFE_SQUARES)
+        public['completed_tokens'] = {
+            player: sum(1 for colour in state['player_colours'][player] for progress in state['tokens'][colour] if progress >= HOME_PROGRESS)
+            for player in state['players']
+        }
         return public
 
     def _validate_or_raise(self, state: dict[str, Any], player_id: str, move: dict[str, Any]) -> str:
@@ -285,7 +414,14 @@ class LudoEngine(BaseGameEngine):
             'two_player_mode': mode if count == 2 else 'single',
             'host_colour': host_colour,
             'dice_mode': dice,
+            'capture_reward': LudoEngine._capture_reward(config.get('capture_reward', 'continue')),
         }
+
+    @staticmethod
+    def _capture_reward(value: Any) -> str:
+        if value not in ('continue', 'qualify'):
+            raise ValueError('Capture reward must be continue or qualify.')
+        return value
 
     @staticmethod
     def _assign_colours(players: list[str], config: dict[str, Any]) -> dict[str, str]:

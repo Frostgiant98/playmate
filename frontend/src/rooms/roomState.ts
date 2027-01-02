@@ -2,6 +2,7 @@ import { ApiError, fetchRoom, type RoomData } from '../services/api';
 import { saveRecentRoom } from '../services/recentGames';
 import { ReconnectingSocket } from '../services/ws';
 import { markMoveTiming } from '../services/inputPerformance';
+import type { LudoTurnSubmission } from '../games/types';
 
 export type ConnectionStatus =
   | 'connecting'
@@ -21,6 +22,7 @@ export interface RoomSessionSnapshot {
   rematchNotice: string | null;
   pendingMoveCount: number | null;
   pendingMoveIds: readonly string[];
+  pendingLudoTurn: LudoTurnSubmission | null;
   pendingRematch: boolean;
 }
 
@@ -50,6 +52,7 @@ export class RoomSessionController {
   private pendingMoveCount: number | null = null;
   private pendingMoveIds = new Set<string>();
   private pendingMoves = new Map<string, Record<string, unknown>>();
+  private pendingLudoTurn: LudoTurnSubmission | null = null;
   private pendingRematch = false;
   private readonly onVisibilityChange = () => {
     if (this.destroyed || document.visibilityState !== 'visible') return;
@@ -82,6 +85,7 @@ export class RoomSessionController {
     this.inviteCode = inviteCode;
     this.playerId = playerId;
     this.token = token;
+    this.pendingLudoTurn = this.readPendingLudoTurn();
     if (initialRoom) {
       this.room = initialRoom;
       saveRecentRoom(initialRoom);
@@ -108,6 +112,7 @@ export class RoomSessionController {
       rematchNotice: this.rematchNotice,
       pendingMoveCount: this.pendingMoveCount,
       pendingMoveIds: Array.from(this.pendingMoveIds),
+      pendingLudoTurn: this.pendingLudoTurn,
       pendingRematch: this.pendingRematch,
     };
   }
@@ -131,7 +136,7 @@ export class RoomSessionController {
         this.startPingLoop();
         this.emit();
 
-        if (isReconnect) {
+        if (isReconnect || this.pendingLudoTurn) {
           void this.refreshRoomState().finally(() => {
             const room = this.room;
             const round = room?.game_state?.round;
@@ -147,6 +152,7 @@ export class RoomSessionController {
                 move_number: moveNumber,
               });
             }
+            this.reconcilePendingLudoTurn();
           });
         }
       },
@@ -253,6 +259,26 @@ export class RoomSessionController {
       return undefined;
     }
     return moveId;
+  }
+
+  submitLudoTurn(turn: LudoTurnSubmission): boolean {
+    if (this.pendingLudoTurn) {
+      this.actionError = 'The previous turn is still being synchronized.';
+      this.emit();
+      return false;
+    }
+    if (turn.room_id !== this.inviteCode || turn.player_id !== this.playerId || turn.game !== 'ludo') {
+      this.actionError = 'The turn does not match this room.';
+      this.emit();
+      return false;
+    }
+    this.pendingLudoTurn = turn;
+    this.persistPendingLudoTurn();
+    this.actionError = this.sendPendingLudoTurn()
+      ? null
+      : 'Turn saved. Reconnecting before synchronization.';
+    this.emit();
+    return true;
   }
 
   startGame(configuration: Record<string, unknown>): void {
@@ -364,6 +390,19 @@ export class RoomSessionController {
       return;
     }
 
+    if (type === 'game.turn.rejected') {
+      const eventId = typeof msg.event_id === 'string' ? msg.event_id : null;
+      if (eventId && this.pendingLudoTurn?.event_id === eventId) {
+        this.clearPendingLudoTurn();
+      }
+      this.actionError = typeof msg.detail === 'string'
+        ? msg.detail
+        : typeof msg.error === 'string' ? msg.error : 'Turn could not be accepted.';
+      this.applyRoomPayload(msg);
+      this.emit();
+      return;
+    }
+
     if (
       type === 'player.connected' &&
       msg.player &&
@@ -396,6 +435,9 @@ export class RoomSessionController {
       type === 'game.state' ||
       type === 'game.updated' ||
       type === 'game.completed'
+      || type === 'game.turn.accepted'
+      || type === 'game.turn.completed'
+      || type === 'game.turn.expired'
     ) {
       this.pendingMoveCount = null;
       if (typeof msg.move_id === 'string') {
@@ -403,6 +445,14 @@ export class RoomSessionController {
         this.pendingMoves.delete(msg.move_id);
       }
       this.actionError = null;
+      if ((type === 'game.turn.accepted' || type === 'game.turn.completed')
+        && typeof msg.event_id === 'string'
+        && msg.event_id === this.pendingLudoTurn?.event_id) {
+        this.clearPendingLudoTurn();
+      }
+      if (type === 'game.turn.expired') {
+        this.clearPendingLudoTurn();
+      }
       if (type === 'game.started') {
         this.rematchNotice = null;
       }
@@ -467,6 +517,64 @@ export class RoomSessionController {
     this.emit();
   }
 
+  private get pendingTurnStorageKey(): string {
+    return `playmate_ludo_turn:${this.inviteCode}:${this.playerId}`;
+  }
+
+  private readPendingLudoTurn(): LudoTurnSubmission | null {
+    try {
+      const raw = window.localStorage.getItem(this.pendingTurnStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<LudoTurnSubmission>;
+      if (parsed.game === 'ludo' && typeof parsed.event_id === 'string') return parsed as LudoTurnSubmission;
+    } catch {
+      // A stale or blocked local storage entry must not prevent room recovery.
+    }
+    return null;
+  }
+
+  private persistPendingLudoTurn(): void {
+    try {
+      if (this.pendingLudoTurn) {
+        window.localStorage.setItem(this.pendingTurnStorageKey, JSON.stringify(this.pendingLudoTurn));
+      } else {
+        window.localStorage.removeItem(this.pendingTurnStorageKey);
+      }
+    } catch {
+      // In-memory idempotency remains available when storage is restricted.
+    }
+  }
+
+  private clearPendingLudoTurn(): void {
+    this.pendingLudoTurn = null;
+    this.persistPendingLudoTurn();
+  }
+
+  private sendPendingLudoTurn(): boolean {
+    if (!this.pendingLudoTurn || this.connectionStatus !== 'connected') return false;
+    return Boolean(this.socket?.sendJson({ type: 'game.turn.completed', ...this.pendingLudoTurn }));
+  }
+
+  private reconcilePendingLudoTurn(): void {
+    const pending = this.pendingLudoTurn;
+    const state = this.room?.game_state;
+    if (!pending || !state) return;
+    const version = Number(state.version ?? 0);
+    const turnId = Number(state.turn_id ?? 1);
+    if (version > pending.expected_version) {
+      this.clearPendingLudoTurn();
+      this.emit();
+      return;
+    }
+    if (version === pending.expected_version && turnId === pending.turn_id && state.turn === this.playerId) {
+      this.sendPendingLudoTurn();
+      return;
+    }
+    this.clearPendingLudoTurn();
+    this.actionError = 'The board changed. The latest server state has been restored.';
+    this.emit();
+  }
+
   private isOlderRoomState(
     incoming: RoomData,
     current: RoomData | null,
@@ -479,6 +587,12 @@ export class RoomSessionController {
       return false;
     }
     if (!current?.game_state || !incoming.game_state) return false;
+    const incomingVersion = incoming.game_state.version;
+    const currentVersion = current.game_state.version;
+    if (typeof incomingVersion === 'number' && typeof currentVersion === 'number'
+      && incomingVersion !== currentVersion) {
+      return incomingVersion < currentVersion;
+    }
     const inRound = Number(incoming.game_state.round ?? 0);
     const curRound = Number(current.game_state.round ?? 0);
     if (inRound !== curRound) return inRound < curRound;

@@ -1,4 +1,4 @@
-import { GameAudio } from '../../phaser/audio';
+import { sharedGameAudio } from '../../phaser/audio';
 import { createManagedPhaserGame, type ManagedPhaserGame } from '../../phaser/createGame';
 import { escapeHtml } from '../../utils/html';
 import type { GameContext, GameModule } from '../types';
@@ -39,9 +39,7 @@ let creationPromise: Promise<void> | null = null;
 let pendingChoice: RpsChoice | null = null;
 let pendingMoveId: string | null = null;
 let lastRevealSignature = '';
-const audio = new GameAudio();
-let rpsMuted = window.localStorage.getItem('playmate_rps_muted') === '1';
-audio.setMuted(rpsMuted);
+const audio = sharedGameAudio;
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
@@ -108,7 +106,7 @@ function mountShell(
     <section class="card rps-card stack">
       <div class="rps-toolbar">
         <span id="rps-round-badge" class="badge">Round ${state.round}</span>
-        <button id="rps-mute-btn" type="button" class="rps-mute-btn" aria-label="${rpsMuted ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${rpsMuted}">${rpsMuted ? 'Sound off' : 'Sound on'}</button>
+        <button id="rps-mute-btn" type="button" class="rps-mute-btn" aria-label="${audio.isMuted ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${audio.isMuted}">${audio.isMuted ? 'Sound off' : 'Sound on'}</button>
       </div>
       <div class="rps-scoreboard">
         ${renderPlayerCard(p1, state, playerId)}
@@ -131,15 +129,14 @@ function mountShell(
 
   container.querySelector<HTMLButtonElement>('#rps-mute-btn')?.addEventListener('click', (event) => {
     const button = event.currentTarget as HTMLButtonElement;
-    rpsMuted = !rpsMuted;
-    audio.setMuted(rpsMuted);
-    window.localStorage.setItem('playmate_rps_muted', rpsMuted ? '1' : '0');
-    button.setAttribute('aria-pressed', String(rpsMuted));
-    button.setAttribute('aria-label', rpsMuted ? 'Unmute sounds' : 'Mute sounds');
-    button.textContent = rpsMuted ? 'Sound off' : 'Sound on';
-    if (!rpsMuted) {
+    const muted = !audio.isMuted;
+    audio.setMuted(muted);
+    button.setAttribute('aria-pressed', String(muted));
+    button.setAttribute('aria-label', muted ? 'Unmute sounds' : 'Mute sounds');
+    button.textContent = muted ? 'Sound off' : 'Sound on';
+    if (!muted) {
       audio.activate();
-      audio.play('move');
+      audio.play('button');
     }
   });
 }
@@ -232,7 +229,7 @@ function updateShell(
   const revealSignature = `${state.round}:${state.phase}:${state.round_winner ?? ''}:${state.match_winner ?? ''}:${state.move_count}`;
   if (revealSignature !== lastRevealSignature) {
     if (state.phase === 'revealed') {
-      audio.activate();
+      audio.play('reveal');
       if (state.status === 'completed') {
         audio.play(state.match_winner === playerId ? 'win' : 'lose');
       } else if (state.round_result === 'draw') {
