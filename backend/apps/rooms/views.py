@@ -62,18 +62,20 @@ def create_room(request):
     while Room.objects.filter(invite_code=invite_code).exists():
         invite_code = generate_invite_code()
 
-    room = Room.objects.create(
-        invite_code=invite_code,
-        game_slug=game_slug,
-        creator=player,
-        player_one=player,
-        status=Room.Status.WAITING,
-        last_activity_at=now,
-        expires_at=now + timedelta(seconds=get_room_ttl_seconds()),
-    )
-    if game_slug == 'ludo':
-        RoomSeat.objects.create(room=room, player=player, slot=1)
-    return JsonResponse({'room': room.to_dict()}, status=201)
+    with transaction.atomic():
+        room = Room.objects.create(
+            invite_code=invite_code,
+            game_slug=game_slug,
+            creator=player,
+            player_one=player,
+            status=Room.Status.WAITING,
+            last_activity_at=now,
+            expires_at=now + timedelta(seconds=get_room_ttl_seconds()),
+        )
+        if game_slug == 'ludo':
+            RoomSeat.objects.create(room=room, player=player, slot=1)
+        room_data = room.to_dict()
+    return JsonResponse({'room': room_data}, status=201)
 
 
 @require_GET
