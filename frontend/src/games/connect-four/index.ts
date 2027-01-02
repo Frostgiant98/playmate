@@ -28,10 +28,35 @@ interface ConnectFourState {
   move_count: number;
 }
 
+const C4_GEOMETRY = {
+  width: 840,
+  height: 580,
+  columns: 7,
+  rows: 6,
+  left: 40,
+  right: 800,
+  top: 36,
+  bottom: 540,
+} as const;
+
+const C4_COLUMN_WIDTH = (C4_GEOMETRY.right - C4_GEOMETRY.left) / C4_GEOMETRY.columns;
+const C4_ROW_HEIGHT = (C4_GEOMETRY.bottom - C4_GEOMETRY.top) / C4_GEOMETRY.rows;
+const c4ColumnCenter = (column: number): number => C4_GEOMETRY.left + C4_COLUMN_WIDTH * (column + 0.5);
+const c4RowCenter = (row: number): number => C4_GEOMETRY.top + C4_ROW_HEIGHT * (row + 0.5);
+const c4HitInsets = {
+  top: `${(C4_GEOMETRY.top / C4_GEOMETRY.height) * 100}%`,
+  right: `${((C4_GEOMETRY.width - C4_GEOMETRY.right) / C4_GEOMETRY.width) * 100}%`,
+  bottom: `${((C4_GEOMETRY.height - C4_GEOMETRY.bottom) / C4_GEOMETRY.height) * 100}%`,
+  left: `${(C4_GEOMETRY.left / C4_GEOMETRY.width) * 100}%`,
+};
+
 let rootEl: HTMLElement | null = null;
 let latestContext: GameContext | null = null;
 let managedGame: ManagedPhaserGame | null = null;
-let sceneApi: { updateState: (context: GameContext) => void } | null = null;
+let sceneApi: {
+  updateState: (context: GameContext) => void;
+  setHoveredColumn: (column: number | null) => void;
+} | null = null;
 let creationPromise: Promise<void> | null = null;
 let lastSoundSignature = '';
 let optimisticColumn: number | null = null;
@@ -111,7 +136,7 @@ function render(container: HTMLElement, context: GameContext): void {
   sceneApi?.updateState(renderedContext);
 
   if (!managedGame && !creationPromise) {
-    creationPromise = ensurePhaserGame(container, context).finally(() => {
+    creationPromise = ensurePhaserGame(container, latestContext ?? context).finally(() => {
       creationPromise = null;
     });
   }
@@ -153,6 +178,12 @@ function mountShell(
     </section>
   `;
 
+  const columnGrid = container.querySelector<HTMLElement>('#c4-column-grid');
+  columnGrid?.style.setProperty('--c4-hit-top', c4HitInsets.top);
+  columnGrid?.style.setProperty('--c4-hit-right', c4HitInsets.right);
+  columnGrid?.style.setProperty('--c4-hit-bottom', c4HitInsets.bottom);
+  columnGrid?.style.setProperty('--c4-hit-left', c4HitInsets.left);
+
   container.querySelector<HTMLButtonElement>('#c4-mute-btn')?.addEventListener('click', (event) => {
     const button = event.currentTarget as HTMLButtonElement;
     c4Muted = !c4Muted;
@@ -168,10 +199,17 @@ function mountShell(
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-column]').forEach((button) => {
+    button.addEventListener('pointerenter', () => {
+      const column = Number(button.dataset.column);
+      if (Number.isInteger(column)) selectColumn(container, column);
+    });
     button.addEventListener('pointerdown', () => {
       const column = Number(button.dataset.column);
       if (!Number.isInteger(column)) return;
       selectColumn(container, column);
+    });
+    button.addEventListener('pointerleave', () => {
+      if (optimisticColumn === null) sceneApi?.setHoveredColumn(null);
     });
     button.addEventListener('click', () => {
       const column = Number(button.dataset.column);
@@ -260,7 +298,9 @@ function updateShell(
   const isMyTurn =
     state.status === 'active'
     && state.turn === playerId
-    && context.connectionStatus === 'connected';
+    && context.connectionStatus === 'connected'
+    && !context.pendingMoveIds?.length
+    && optimisticColumn === null;
 
   container.querySelectorAll<HTMLButtonElement>('[data-column]').forEach((button) => {
     const column = Number(button.dataset.column);
@@ -278,6 +318,13 @@ function updateShell(
     if (presence) presence.textContent = player ? (connected ? 'Ready' : 'Reconnecting') : 'Waiting';
   });
 
+  if (!isMyTurn) {
+    sceneApi?.setHoveredColumn(null);
+    container.querySelectorAll<HTMLButtonElement>('.c4-column-selected').forEach((button) => {
+      button.classList.remove('c4-column-selected');
+    });
+  }
+
   renderRematch(container, context, state);
   playStateSound(context, state);
 }
@@ -287,41 +334,89 @@ function isColumnFull(state: ConnectFourState, column: number): boolean {
 }
 
 function selectColumn(container: HTMLElement, column: number): void {
+  const context = latestContext;
+  const state = context?.gameState as ConnectFourState | null | undefined;
+  if (!context || !state || !canDropInColumn(context, state, column)) {
+    sceneApi?.setHoveredColumn(null);
+    return;
+  }
   container.querySelectorAll<HTMLButtonElement>('[data-column]').forEach((button) => {
     button.classList.toggle('c4-column-selected', Number(button.dataset.column) === column);
   });
-  sceneApi?.updateState({
-    ...(latestContext ?? {}),
-    gameState: latestContext?.gameState,
-  });
+  sceneApi?.setHoveredColumn(column);
 }
 
 function submitColumn(container: HTMLElement, column: number): void {
   const context = latestContext;
   const state = context?.gameState as ConnectFourState | null | undefined;
-  if (!context || !state) return;
-  if (state.status !== 'active' || state.turn !== context.playerId || isColumnFull(state, column)) {
+  if (!context || !state || !canDropInColumn(context, state, column)) {
     container.querySelectorAll<HTMLButtonElement>('[data-column]').forEach((button) => {
       button.classList.remove('c4-column-selected');
     });
     return;
   }
 
-  container.querySelectorAll<HTMLButtonElement>('[data-column]').forEach((button) => {
-    button.classList.toggle('c4-column-selected', Number(button.dataset.column) === column);
-  });
-  audio.activate();
-  audio.play('move');
+  const playerId = context.playerId ?? '';
+  const mark = state.marks[playerId];
+  if (!mark) return;
+  let row = C4_GEOMETRY.rows - 1;
+  while (row >= 0 && state.board[row * C4_GEOMETRY.columns + column] !== null) row -= 1;
+  if (row < 0) return;
+
+  const index = row * C4_GEOMETRY.columns + column;
+  const board = [...state.board];
+  board[index] = mark;
+  const optimisticState: ConnectFourState = {
+    ...state,
+    board,
+    last_move: { row, column, index, mark, player_id: playerId },
+    move_count: state.move_count + 1,
+  };
+  const localPendingId = `local-c4-${Date.now()}`;
   optimisticColumn = column;
+  optimisticMoveId = localPendingId;
+  sceneApi?.setHoveredColumn(null);
+
+  const optimisticContext: GameContext = {
+    ...context,
+    gameState: optimisticState,
+    pendingMoveIds: [...(context.pendingMoveIds ?? []), localPendingId],
+    actionError: null,
+  };
+  container.querySelectorAll<HTMLButtonElement>('.c4-column-selected').forEach((button) => {
+    button.classList.remove('c4-column-selected');
+  });
+  latestContext = optimisticContext;
+  updateShell(container, optimisticContext, optimisticState);
+  sceneApi?.updateState(optimisticContext);
+  audio.activate();
   const moveId = latestContext?.sendMove?.({ column });
   if (!moveId) {
-    optimisticColumn = null;
+    if (optimisticMoveId === localPendingId) {
+      latestContext = context;
+      optimisticColumn = null;
+      optimisticMoveId = null;
+      render(container, latestContext ?? context);
+    }
     return;
   }
+  if (optimisticMoveId !== localPendingId) return;
   optimisticMoveId = moveId;
   createMoveTiming(moveId);
   markMoveTiming(moveId, 'visibleFeedbackAt');
   markMoveTiming(moveId, 'sentAt');
+}
+
+function canDropInColumn(context: GameContext, state: ConnectFourState, column: number): boolean {
+  return Number.isInteger(column)
+    && column >= 0
+    && column < C4_GEOMETRY.columns
+    && state.status === 'active'
+    && state.turn === context.playerId
+    && context.connectionStatus === 'connected'
+    && !context.pendingMoveIds?.length
+    && optimisticColumn === null
+    && !isColumnFull(state, column);
 }
 
 function renderRematch(
@@ -393,6 +488,9 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
 
   class ConnectFourScene extends Phaser.Scene {
     private signature = '';
+    private lastAnimatedMoveKey = '';
+    private hoveredColumn: number | null = null;
+    private hoverMarker: Phaser.GameObjects.Rectangle | null = null;
     private get reducedMotion(): boolean { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
     constructor() {
@@ -408,9 +506,14 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
       const state = nextContext.gameState as ConnectFourState | null | undefined;
       if (!state) return;
 
+      if (this.hoveredColumn !== null && !canDropInColumn(nextContext, state, this.hoveredColumn)) {
+        this.clearColumnHighlight();
+      }
       const signature = `${state.round}:${state.move_count}:${state.status}:${state.winner ?? ''}:${state.is_draw}:${JSON.stringify(state.winning_line)}:${document.documentElement.dataset.theme}`;
       if (signature === this.signature) return;
       this.signature = signature;
+      this.hoveredColumn = null;
+      this.hoverMarker = null;
       this.tweens.killAll();
       this.children.getAll().forEach((object) => object.destroy());
 
@@ -419,10 +522,6 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
       const boardColor = dark ? 0x285da8 : 0x2875d2;
       const rim = dark ? 0x4d80c1 : 0x75b7f2;
       const hole = dark ? 0x101b2c : 0x174375;
-      const startX = 94;
-      const startY = 78;
-      const gapX = 108;
-      const gapY = 84;
       const winning = new Set(state.winning_line ?? []);
 
       this.add.rectangle(420, 290, 840, 580, dark ? 0x172130 : 0xe8f0fa);
@@ -438,40 +537,44 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
       for (let row = 0; row < 6; row += 1) {
         for (let column = 0; column < 7; column += 1) {
           const index = row * 7 + column;
-          const x = startX + column * gapX;
-          const y = startY + row * gapY;
+          const x = c4ColumnCenter(column);
+          const y = c4RowCenter(row);
           const mark = state.board[index];
           const isWinning = winning.has(index);
-          const isLast = state.last_move?.index === index;
 
           this.add.circle(x, y + 3, 37, dark ? 0x0b1728 : 0x1a4d8c);
           this.add.circle(x, y, 36, hole, 1)
-            .setStrokeStyle(isLast ? 3 : 2, isLast ? 0xffd166 : rim);
+            .setStrokeStyle(2, rim);
           this.add.circle(x, y, 30, dark ? 0x0d1a2a : 0x123a69, 0.52);
 
           if (mark) {
             const color = mark === 'red' ? (dark ? 0xf05c60 : 0xe94f52) : (dark ? 0xffd34f : 0xf5bf32);
             const rimColor = mark === 'red' ? 0xa92e39 : 0xb97c1e;
             const highlight = mark === 'red' ? 0xffaaa0 : 0xffed9a;
-            const outerDisc = this.add.circle(x, -48, 31, rimColor, 1).setStrokeStyle(2, highlight);
-            const innerDisc = this.add.circle(x, -48, 26, color, 1);
-            const discShine = this.add.ellipse(x - 7, -58, 22, 8, highlight, 0.64);
-            const discParts = [outerDisc, innerDisc, discShine];
-            const targetY = y;
+            const disc = this.add.container(x, c4RowCenter(-0.5));
+            disc.add([
+              this.add.circle(0, 0, 31, rimColor, 1).setStrokeStyle(2, highlight),
+              this.add.circle(0, 0, 26, color, 1),
+              this.add.ellipse(-7, -10, 22, 8, highlight, 0.64),
+            ]);
 
-            if (!this.reducedMotion && state.last_move?.index === index) {
+            const moveKey = state.last_move
+              ? `${state.round}:${state.move_count}:${state.last_move.index}:${state.last_move.player_id}`
+              : '';
+            if (!this.reducedMotion && state.last_move?.index === index && moveKey !== this.lastAnimatedMoveKey) {
+              this.lastAnimatedMoveKey = moveKey;
               this.tweens.add({
-                targets: discParts,
-                y: targetY,
-                duration: 390,
+                targets: disc,
+                y,
+                duration: 340,
                 ease: 'Bounce.Out',
               });
             } else {
-              discParts.forEach((part) => part.setY(part.y + targetY + 48));
+              disc.setY(y);
             }
             if (isWinning) {
               this.tweens.add({
-                targets: discParts,
+                targets: disc,
                 scale: { from: 1, to: 1.07 },
                 yoyo: true,
                 repeat: -1,
@@ -491,23 +594,46 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
         }
       }
 
-      this.updateColumnHighlight();
     }
 
-    private updateColumnHighlight(): void {
-      this.children.getAll().forEach((object) => {
-        const maybe = object as Phaser.GameObjects.Rectangle & { __c4Column?: number };
-        if (typeof maybe.__c4Column === 'number') {
-          maybe.destroy();
-        }
-      });
+    setHoveredColumn(column: number | null): void {
+      this.clearColumnHighlight();
+      if (column === null) return;
+
+      const context = contextRef;
+      const state = context.gameState as ConnectFourState | null | undefined;
+      if (!state || !canDropInColumn(context, state, column)) return;
+
+      const mark = state.marks[context.playerId ?? ''];
+      if (!mark) return;
+      const dark = document.documentElement.dataset.theme === 'dark';
+      const color = mark === 'red'
+        ? (dark ? 0xf05c60 : 0xe94f52)
+        : (dark ? 0xffd34f : 0xf5bf32);
+      this.hoveredColumn = column;
+      this.hoverMarker = this.add.rectangle(
+        c4ColumnCenter(column),
+        C4_GEOMETRY.top - 5,
+        C4_COLUMN_WIDTH * 0.68,
+        12,
+        color,
+      ).setStrokeStyle(2, color);
+      this.hoverMarker.setDepth(10_000);
+    }
+
+    private clearColumnHighlight(): void {
+      if (this.hoverMarker) {
+        this.hoverMarker.destroy();
+        this.hoverMarker = null;
+      }
+      this.hoveredColumn = null;
     }
 
     private drawWinningLine(line: number[]): void {
       if (this.reducedMotion) return;
       const points = line.map((index) => ({
-        x: 94 + (index % 7) * 108,
-        y: 78 + Math.floor(index / 7) * 84,
+        x: c4ColumnCenter(index % C4_GEOMETRY.columns),
+        y: c4RowCenter(Math.floor(index / C4_GEOMETRY.columns)),
       }));
       const graphics = this.add.graphics();
       graphics.setAlpha(0).lineStyle(12, 0xffffff, 0.95);
@@ -527,7 +653,7 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
       if (this.reducedMotion) return;
       for (let index = 0; index < 16; index += 1) {
         const particle = this.add.rectangle(
-          420 + (Math.random() - 0.5) * 500,
+          C4_GEOMETRY.width / 2 + (Math.random() - 0.5) * 500,
           520,
           9,
           14,
@@ -560,8 +686,8 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
 
   const result = await createManagedPhaserGame({
     parent: host,
-    width: 840,
-    height: 580,
+    width: C4_GEOMETRY.width,
+    height: C4_GEOMETRY.height,
     scene: ConnectFourScene,
     backgroundColor: '#171a23',
   });
@@ -578,8 +704,14 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
         | undefined;
       scene?.updateState(nextContext);
     },
+    setHoveredColumn: (column) => {
+      const scene = result.game.scene.getScene('ConnectFourScene') as
+        | ConnectFourScene
+        | undefined;
+      scene?.setHoveredColumn(column);
+    },
   };
-  sceneApi.updateState(context);
+  sceneApi.updateState(latestContext ?? context);
 }
 
 const connectFourModule: GameModule = {
