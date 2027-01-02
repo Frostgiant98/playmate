@@ -128,18 +128,18 @@ function mountShell(
   const p2 = room.players.find((player) => player.slot === 2);
 
   container.innerHTML = `
-    <section class="card c4-card stack">
+    <section class="c4-card">
       <div class="c4-toolbar">
-        <span id="c4-round-badge" class="badge">Round ${state.round}</span>
+        <div class="c4-game-mark"><span aria-hidden="true">●</span><span>FOUR IN A ROW</span><span id="c4-round-badge" class="c4-round">ROUND ${state.round}</span></div>
         <button id="c4-mute-btn" type="button" class="c4-mute-btn" aria-label="${c4Muted ? 'Unmute sounds' : 'Mute sounds'}" aria-pressed="${c4Muted}">
-          ${c4Muted ? 'Sound off' : 'Sound on'}
+          ${c4Muted ? '♪̸' : '♪'}
         </button>
       </div>
       <div class="c4-players">
         ${renderPlayerCard(p1, state, playerId)}
         ${renderPlayerCard(p2, state, playerId)}
       </div>
-      <p id="c4-status" class="status-banner"></p>
+      <p id="c4-status" class="c4-status" aria-live="polite"></p>
       <p id="c4-action-error" class="error-text" hidden></p>
       <div class="c4-phaser-wrap" aria-label="Connect Four board">
         <div id="c4-phaser-host" class="c4-phaser-host"></div>
@@ -160,7 +160,7 @@ function mountShell(
     window.localStorage.setItem('playmate_c4_muted', c4Muted ? '1' : '0');
     button.setAttribute('aria-pressed', String(c4Muted));
     button.setAttribute('aria-label', c4Muted ? 'Unmute sounds' : 'Mute sounds');
-    button.textContent = c4Muted ? 'Sound off' : 'Sound on';
+    button.textContent = c4Muted ? '♪̸' : '♪';
     if (!c4Muted) {
       audio.activate();
       audio.play('move');
@@ -196,11 +196,12 @@ function renderPlayerCard(
     else result = '<span class="badge">Lost</span>';
   }
   return `
-    <div class="c4-player ${active ? 'c4-player-active' : ''}">
+    <div class="c4-player c4-seat-${mark} ${active ? 'c4-player-active' : ''}">
       <span class="c4-player-disc c4-disc-${mark}"></span>
       <span>
         <strong>${escapeHtml(player.nickname)}</strong>
         ${player.id === currentPlayerId ? '<span class="muted"> (You)</span>' : ''}
+        <small class="c4-presence">Ready</small>
       </span>
       ${result}
     </div>
@@ -220,7 +221,7 @@ function updateShell(
   const roundBadge = container.querySelector<HTMLElement>('#c4-round-badge');
   const actionError = container.querySelector<HTMLElement>('#c4-action-error');
 
-  if (roundBadge) roundBadge.textContent = `Round ${state.round}`;
+  if (roundBadge) roundBadge.textContent = `ROUND ${state.round}`;
   if (actionError) {
     actionError.textContent = context.actionError ?? '';
     actionError.hidden = !context.actionError;
@@ -233,7 +234,7 @@ function updateShell(
       statusText = 'Reconnecting to match…';
       statusClass = 'status-warn';
     } else if (state.turn === playerId) {
-      statusText = `Your turn — choose a column`;
+      statusText = context.pendingMoveIds?.length ? 'Move being placed…' : `Your turn — choose a column`;
       statusClass = 'status-turn';
     } else {
       const opponent = state.turn === p1?.id ? p1 : p2;
@@ -253,7 +254,7 @@ function updateShell(
 
   if (status) {
     status.textContent = statusText;
-    status.className = `status-banner${statusClass ? ` ${statusClass}` : ''}`;
+    status.className = `c4-status${statusClass ? ` ${statusClass}` : ''}`;
   }
 
   const isMyTurn =
@@ -269,6 +270,12 @@ function updateShell(
   container.querySelectorAll<HTMLElement>('.c4-player').forEach((card, index) => {
     const player = index === 0 ? p1 : p2;
     card.classList.toggle('c4-player-active', state.turn === player?.id);
+    const connected = player ? (player.id === playerId
+      ? context.connectionStatus === 'connected'
+      : context.connectedPlayerIds?.has(player.id) ?? true) : false;
+    card.classList.toggle('c4-player-away', Boolean(player && !connected));
+    const presence = card.querySelector<HTMLElement>('.c4-presence');
+    if (presence) presence.textContent = player ? (connected ? 'Ready' : 'Reconnecting') : 'Waiting';
   });
 
   renderRematch(container, context, state);
@@ -386,7 +393,7 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
 
   class ConnectFourScene extends Phaser.Scene {
     private signature = '';
-    private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    private get reducedMotion(): boolean { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
     constructor() {
       super({ key: 'ConnectFourScene' });
@@ -401,21 +408,32 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
       const state = nextContext.gameState as ConnectFourState | null | undefined;
       if (!state) return;
 
-      const signature = `${state.round}:${state.move_count}:${state.status}:${state.winner ?? ''}:${state.is_draw}:${JSON.stringify(state.winning_line)}`;
+      const signature = `${state.round}:${state.move_count}:${state.status}:${state.winner ?? ''}:${state.is_draw}:${JSON.stringify(state.winning_line)}:${document.documentElement.dataset.theme}`;
       if (signature === this.signature) return;
       this.signature = signature;
+      this.tweens.killAll();
       this.children.getAll().forEach((object) => object.destroy());
 
-      this.add.rectangle(420, 290, 840, 580, 0x171a23).setOrigin(0.5);
-      const board = this.add.rectangle(420, 290, 780, 530, 0x2563eb, 1)
-        .setOrigin(0.5)
-        .setStrokeStyle(8, 0x93c5fd);
-
-      const startX = 90;
-      const startY = 65;
-      const gapX = 110;
-      const gapY = 82;
+      const dark = document.documentElement.dataset.theme === 'dark';
+      const frame = dark ? 0x142744 : 0x164b9a;
+      const boardColor = dark ? 0x285da8 : 0x2875d2;
+      const rim = dark ? 0x4d80c1 : 0x75b7f2;
+      const hole = dark ? 0x101b2c : 0x174375;
+      const startX = 94;
+      const startY = 78;
+      const gapX = 108;
+      const gapY = 84;
       const winning = new Set(state.winning_line ?? []);
+
+      this.add.rectangle(420, 290, 840, 580, dark ? 0x172130 : 0xe8f0fa);
+      this.add.rectangle(420, 298, 792, 536, dark ? 0x0b1728 : 0xb8c8dc).setStrokeStyle(3, dark ? 0x263a55 : 0xc7d4e4);
+      this.add.rectangle(420, 284, 780, 520, frame).setStrokeStyle(3, rim);
+      this.add.rectangle(420, 280, 764, 504, boardColor);
+      this.add.rectangle(420, 37, 752, 10, rim, 0.65);
+      for (const x of [52, 788]) {
+        this.add.circle(x, 50, 5, dark ? 0x86a9d3 : 0xc6e3ff).setStrokeStyle(2, dark ? 0x17365e : 0x2c68ad);
+        this.add.circle(x, 530, 5, dark ? 0x86a9d3 : 0xc6e3ff).setStrokeStyle(2, dark ? 0x17365e : 0x2c68ad);
+      }
 
       for (let row = 0; row < 6; row += 1) {
         for (let column = 0; column < 7; column += 1) {
@@ -426,37 +444,41 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
           const isWinning = winning.has(index);
           const isLast = state.last_move?.index === index;
 
-          const slot = this.add.circle(x, y, 43, 0x111827, 1)
-            .setStrokeStyle(isLast ? 5 : 2, isLast ? 0xfbbf24 : 0x60a5fa);
+          this.add.circle(x, y + 3, 37, dark ? 0x0b1728 : 0x1a4d8c);
+          this.add.circle(x, y, 36, hole, 1)
+            .setStrokeStyle(isLast ? 3 : 2, isLast ? 0xffd166 : rim);
+          this.add.circle(x, y, 30, dark ? 0x0d1a2a : 0x123a69, 0.52);
 
           if (mark) {
-            const color = mark === 'red' ? 0xef4444 : 0xfacc15;
-            const highlight = mark === 'red' ? 0xfca5a5 : 0xfef08a;
-            const disc = this.add.circle(x, -55, 41, color, 1)
-              .setStrokeStyle(5, highlight);
+            const color = mark === 'red' ? (dark ? 0xf05c60 : 0xe94f52) : (dark ? 0xffd34f : 0xf5bf32);
+            const rimColor = mark === 'red' ? 0xa92e39 : 0xb97c1e;
+            const highlight = mark === 'red' ? 0xffaaa0 : 0xffed9a;
+            const outerDisc = this.add.circle(x, -48, 31, rimColor, 1).setStrokeStyle(2, highlight);
+            const innerDisc = this.add.circle(x, -48, 26, color, 1);
+            const discShine = this.add.ellipse(x - 7, -58, 22, 8, highlight, 0.64);
+            const discParts = [outerDisc, innerDisc, discShine];
             const targetY = y;
 
             if (!this.reducedMotion && state.last_move?.index === index) {
               this.tweens.add({
-                targets: disc,
+                targets: discParts,
                 y: targetY,
-                duration: 520,
+                duration: 390,
                 ease: 'Bounce.Out',
               });
             } else {
-              disc.setY(targetY);
+              discParts.forEach((part) => part.setY(part.y + targetY + 48));
             }
             if (isWinning) {
               this.tweens.add({
-                targets: disc,
-                scale: { from: 1, to: 1.12 },
+                targets: discParts,
+                scale: { from: 1, to: 1.07 },
                 yoyo: true,
                 repeat: -1,
-                duration: 650,
+                duration: 780,
               });
             }
           }
-          slot.setDepth(20);
         }
       }
 
@@ -470,7 +492,6 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
       }
 
       this.updateColumnHighlight();
-      void board;
     }
 
     private updateColumnHighlight(): void {
@@ -485,8 +506,8 @@ async function ensurePhaserGame(container: HTMLElement, context: GameContext): P
     private drawWinningLine(line: number[]): void {
       if (this.reducedMotion) return;
       const points = line.map((index) => ({
-        x: 90 + (index % 7) * 110,
-        y: 65 + Math.floor(index / 7) * 82,
+        x: 94 + (index % 7) * 108,
+        y: 78 + Math.floor(index / 7) * 84,
       }));
       const graphics = this.add.graphics();
       graphics.setAlpha(0).lineStyle(12, 0xffffff, 0.95);
