@@ -92,11 +92,11 @@ export function renderWaitingRoomView(
             && !snapshot.connectedPlayerIds.has(opponent.id)
           ) {
             roomStatus.textContent = `${opponent.nickname} is currently disconnected. Waiting for reconnection…`;
-            roomStatus.className = 'status-banner status-warn';
+            roomStatus.className = 'game-connection-notice status-banner status-warn';
             roomStatus.hidden = false;
           } else if (snapshot.connectionStatus === 'reconnecting') {
             roomStatus.textContent = 'Reconnecting to match…';
-            roomStatus.className = 'status-banner status-warn';
+            roomStatus.className = 'game-connection-notice status-banner status-warn';
             roomStatus.hidden = false;
           } else {
             roomStatus.hidden = true;
@@ -232,15 +232,13 @@ function renderRoomShell(
         </div>
         ${renderConnectionBadge(connectionStatus, reconnectAttempt)}
       </div>
-      <section class="card stack">
-        ${
-          !hasStarted
-            ? `<p class="status-banner ${bothConnected ? 'status-ready' : ''}">${escapeHtml(statusHeadline)}</p>`
-            : opponentDisconnected
-              ? `<p id="ttt-room-status" class="status-banner status-warn">${escapeHtml(opponent!.nickname)} is currently disconnected. Waiting for reconnection…</p>`
-              : '<p id="ttt-room-status" class="status-banner status-warn" hidden></p>'
-        }
-      </section>
+      ${
+        !hasStarted
+          ? `<section class="card stack"><p class="status-banner ${bothConnected ? 'status-ready' : ''}">${escapeHtml(statusHeadline)}</p></section>`
+          : opponentDisconnected
+            ? `<p id="ttt-room-status" class="game-connection-notice status-banner status-warn">${escapeHtml(opponent!.nickname)} is currently disconnected. Waiting for reconnection…</p>`
+            : '<p id="ttt-room-status" class="game-connection-notice status-banner status-warn" hidden></p>'
+      }
 
       ${hasStarted ? '<div id="game-stage"></div>' : ''}
 

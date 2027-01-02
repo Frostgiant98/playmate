@@ -1797,3 +1797,298 @@ body {
     height: 86px;
   }
 }
+
+/* Active gameplay occupies the dynamic viewport; the room shell stays compact. */
+html:has(#game-stage),
+body:has(#game-stage),
+#app:has(#game-stage) {
+  height: 100%;
+  min-height: 0;
+}
+
+body:has(#game-stage) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell:has(#game-stage) {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: calc(env(safe-area-inset-top) + 0.2rem)
+    calc(env(safe-area-inset-right) + 0.5rem)
+    calc(env(safe-area-inset-bottom) + 0.25rem)
+    calc(env(safe-area-inset-left) + 0.5rem);
+  overflow: hidden;
+}
+
+.app-shell:has(#game-stage) .app-header {
+  min-height: 34px;
+  flex: 0 0 34px;
+  margin: 0;
+  gap: 0.5rem;
+}
+
+.app-shell:has(#game-stage) .brand {
+  gap: 0.4rem;
+  font-size: 0.95rem;
+}
+
+.app-shell:has(#game-stage) .brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 0.85rem;
+}
+
+.app-shell:has(#game-stage) .app-header-actions { gap: 0.25rem; }
+.app-shell:has(#game-stage) .library-link { min-height: 34px; padding: 0.3rem 0.5rem; font-size: 0.78rem; }
+.app-shell:has(#game-stage) .theme-toggle { width: 34px; height: 34px; }
+
+.app-view:has(#game-stage) {
+  min-height: 0;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-view:has(#game-stage) > .stack {
+  height: 100%;
+  min-height: 0;
+  gap: 0.25rem;
+}
+
+.app-view:has(#game-stage) .game-screen-header {
+  min-height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.app-view:has(#game-stage) .compact-icon-button {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+}
+
+.app-view:has(#game-stage) .game-screen-title { line-height: 1.05; }
+.app-view:has(#game-stage) .game-screen-title > .muted { font-size: 0.62rem; }
+.app-view:has(#game-stage) .game-screen-title h1 { font-size: 0.9rem; }
+.app-view:has(#game-stage) .game-screen-header > .badge { font-size: 0.65rem; }
+
+.game-connection-notice {
+  flex: 0 0 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0.2rem 0.45rem;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  line-height: 1.25;
+}
+
+#game-stage {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+
+#game-stage > .ttt-phaser-card,
+#game-stage > .rps-card,
+#game-stage > .c4-card {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+}
+
+/* Tic Tac Toe keeps a generous square board beside compact match details. */
+.ttt-phaser-card {
+  width: min(100%, 760px);
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  gap: clamp(0.2rem, 0.8vh, 0.45rem);
+  padding: clamp(0.35rem, 1.5vw, 0.75rem);
+}
+
+.ttt-toolbar { min-height: 30px; margin: 0; }
+.ttt-mute-btn { min-width: 72px; min-height: 30px; padding: 0.25rem 0.55rem; font-size: 0.7rem; }
+.ttt-players { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3rem; }
+.ttt-player { min-width: 0; min-height: 38px; gap: 0.35rem; padding: 0.25rem 0.4rem; font-size: 0.75rem; }
+.ttt-player strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ttt-badge { width: 1.35rem; height: 1.35rem; font-size: 0.75rem; }
+.ttt-phaser-card > .row-between { min-width: 0; align-items: center; gap: 0.35rem; }
+.ttt-phaser-card #ttt-status { min-height: 22px; margin: 0; padding: 0.2rem 0.4rem; font-size: clamp(0.7rem, 2vw, 0.84rem); }
+.ttt-phaser-card #ttt-round { font-size: 0.65rem; }
+.ttt-phaser-wrap {
+  width: min(100%, 540px, 62vh);
+  max-width: 100%;
+  max-height: 100%;
+  align-self: center;
+  aspect-ratio: 1;
+  border: 0;
+}
+.ttt-phaser-host,
+.ttt-phaser-host canvas { width: 100% !important; height: 100% !important; }
+.ttt-accessible-grid { inset: 8.333%; gap: 0; }
+#ttt-action-error { margin: 0; font-size: 0.72rem; }
+#ttt-rematch-area .btn { min-height: 38px; margin-top: 0; }
+
+/* RPS gives the three choices a fixed, reachable row and scales the reveal board. */
+.rps-card {
+  width: min(100%, 900px);
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
+  gap: clamp(0.2rem, 0.8vh, 0.45rem);
+  padding: clamp(0.35rem, 1.5vw, 0.75rem);
+}
+
+.rps-toolbar { min-height: 30px; gap: 0.4rem; }
+.rps-mute-btn { min-width: 72px; min-height: 30px; padding: 0.2rem 0.5rem; font-size: 0.7rem; }
+.rps-toolbar .badge { font-size: 0.65rem; }
+.rps-scoreboard { min-width: 0; gap: 0.35rem; }
+.rps-player {
+  min-width: 0;
+  min-height: 40px;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.72rem;
+}
+.rps-player > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rps-player > .badge { display: none; }
+.rps-player-mark { width: 1.8rem; height: 1.8rem; flex-basis: 1.8rem; font-size: 0.75rem; }
+.rps-score { gap: 0.2rem; font-size: 1rem; }
+.rps-score strong { font-size: 1.2rem; }
+.rps-card #rps-status { min-height: 22px; margin: 0; padding: 0.2rem 0.4rem; font-size: clamp(0.7rem, 2vw, 0.84rem); text-align: center; }
+.rps-phaser-wrap {
+  width: min(100%, 720px, 65vh);
+  max-width: 100%;
+  align-self: center;
+  aspect-ratio: 720 / 440;
+  border: 0;
+}
+.rps-phaser-host,
+.rps-phaser-host canvas { width: 100% !important; height: 100% !important; }
+.rps-choice-area { min-width: 0; gap: 0.35rem; }
+.rps-choice {
+  min-width: 0;
+  min-height: clamp(64px, 10vh, 82px);
+  gap: 0.1rem;
+  padding: 0.25rem 0.1rem;
+  border-radius: 10px;
+}
+.rps-choice-icon { min-height: 27px; font-size: 1.45rem; }
+.rps-choice strong { font-size: 0.76rem; line-height: 1.1; }
+.rps-rematch { gap: 0.35rem; padding: 0; }
+.rps-rematch .field { min-width: 0; flex-basis: 150px; }
+.rps-format-select { min-height: 38px; padding: 0.35rem 0.5rem; }
+.rps-rematch .btn { min-height: 38px; margin-top: 0; }
+#rps-action-error { margin: 0; font-size: 0.72rem; }
+
+/* Connect Four preserves its scene ratio and shared 2G.2 board geometry. */
+.c4-card {
+  width: min(100%, 900px);
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  align-content: stretch;
+  gap: clamp(0.2rem, 0.8vh, 0.45rem);
+  padding: clamp(0.35rem, 1.5vw, 0.75rem);
+}
+
+.c4-toolbar { min-height: 30px; }
+.c4-mute-btn { min-width: 34px; min-height: 34px; }
+.c4-player { min-height: 42px; padding: 0.3rem 0.45rem; }
+.c4-status { min-height: 22px; font-size: clamp(0.7rem, 2vw, 0.84rem); }
+.c4-phaser-wrap { width: min(100%, 840px, 89.8vh); max-height: 100%; align-self: center; }
+#c4-action-error { margin: 0; font-size: 0.72rem; }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-shell:has(#game-stage) { gap: 0.15rem; padding-top: calc(env(safe-area-inset-top) + 0.1rem); padding-bottom: calc(env(safe-area-inset-bottom) + 0.1rem); }
+  .app-shell:has(#game-stage) .app-header { min-height: 30px; flex-basis: 30px; }
+  .app-shell:has(#game-stage) .brand-mark { width: 27px; height: 27px; }
+  .app-shell:has(#game-stage) .theme-toggle { width: 30px; height: 30px; }
+  .app-view:has(#game-stage) > .stack { gap: 0.15rem; }
+  .app-view:has(#game-stage) .game-screen-header { min-height: 30px; flex-basis: 30px; display: grid; }
+  .app-view:has(#game-stage) .compact-icon-button { width: 30px; height: 30px; min-height: 30px; }
+  .ttt-phaser-card {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.62fr);
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+    column-gap: 0.4rem;
+    row-gap: 0.15rem;
+    padding: 0.3rem;
+  }
+  .ttt-toolbar, .ttt-players, .ttt-phaser-card > .row-between, #ttt-action-error, #ttt-rematch-area { grid-column: 2; }
+  .ttt-toolbar { grid-row: 1; }
+  .ttt-players { grid-row: 2; grid-template-columns: 1fr; }
+  .ttt-phaser-card > .row-between { grid-row: 3; }
+  #ttt-action-error { grid-row: 4; }
+  .ttt-phaser-wrap { grid-column: 1; grid-row: 1 / span 5; width: min(100%, 70vh); }
+  #ttt-rematch-area { grid-row: 6; }
+  .ttt-player { min-height: 34px; }
+
+  .rps-card {
+    grid-template-columns: minmax(0, 1fr) minmax(195px, 0.72fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    column-gap: 0.45rem;
+    row-gap: 0.15rem;
+    padding: 0.3rem;
+  }
+  .rps-toolbar, .rps-scoreboard, .rps-card #rps-status, #rps-action-error, .rps-choice-area, #rps-rematch-area { grid-column: 2; }
+  .rps-toolbar { grid-row: 1; }
+  .rps-scoreboard { grid-row: 2; }
+  .rps-card #rps-status { grid-row: 3; }
+  .rps-choice-area { grid-row: 4; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: center; gap: 0.2rem; }
+  .rps-choice { min-height: 62px; }
+  .rps-choice-icon { min-height: 23px; font-size: 1.2rem; }
+  .rps-choice strong { font-size: 0.68rem; }
+  .rps-phaser-wrap { grid-column: 1; grid-row: 1 / span 5; width: min(100%, 74vh); }
+  .rps-card.rps-phase-choosing .rps-phaser-wrap { display: none; }
+  #rps-action-error { grid-row: 4; }
+  #rps-rematch-area { grid-row: 5; }
+  .rps-rematch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .rps-rematch > p, .rps-rematch .field { grid-column: 1 / -1; }
+  .rps-rematch .actions { display: flex; grid-column: 1 / -1; gap: 0.3rem; }
+  .rps-rematch .actions .btn { flex: 1 1 0; min-width: 0; padding-inline: 0.4rem; }
+
+  .c4-card { grid-template-columns: minmax(0, 1fr) minmax(180px, 0.38fr); grid-template-rows: auto auto auto 1fr auto; gap: 0.2rem 0.45rem; padding: 0.3rem; }
+  .c4-toolbar, .c4-players, .c4-status, #c4-action-error, #c4-rematch-area { grid-column: 2; }
+  .c4-toolbar { grid-row: 1; }
+  .c4-players { grid-row: 2; grid-template-columns: 1fr; }
+  .c4-status { grid-row: 3; align-self: center; }
+  .c4-phaser-wrap { grid-column: 1; grid-row: 1 / span 5; align-self: center; width: min(100%, 105vh); max-height: none; }
+  #c4-action-error { grid-row: 4; }
+  #c4-rematch-area { grid-row: 5; }
+}
+
+@media (max-width: 640px) and (orientation: landscape) {
+  .c4-card { grid-template-columns: minmax(0, 1fr) minmax(205px, 0.7fr); }
+  .c4-toolbar { gap: 0.2rem; }
+  .c4-game-mark { gap: 0.2rem; font-size: 0.56rem; }
+  .c4-round { font-size: 0.46rem; }
+}
+
+@media (max-width: 380px) and (orientation: portrait) {
+  .app-shell:has(#game-stage) { padding-left: calc(env(safe-area-inset-left) + 0.35rem); padding-right: calc(env(safe-area-inset-right) + 0.35rem); }
+  .app-view:has(#game-stage) .game-screen-header { gap: 0.3rem; }
+  .app-view:has(#game-stage) .game-screen-title h1 { font-size: 0.82rem; }
+  .ttt-phaser-card, .rps-card, .c4-card { padding: 0.3rem; }
+  .ttt-player { padding-inline: 0.25rem; font-size: 0.68rem; }
+  .rps-scoreboard { gap: 0.2rem; }
+  .rps-player { gap: 0.2rem; padding-inline: 0.25rem; font-size: 0.66rem; }
+  .rps-choice-area { gap: 0.25rem; }
+  .rps-choice strong { font-size: 0.7rem; }
+}

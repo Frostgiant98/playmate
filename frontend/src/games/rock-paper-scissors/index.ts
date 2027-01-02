@@ -179,6 +179,10 @@ function updateShell(
   const score1 = container.querySelector<HTMLElement>('#rps-score-p1');
   const score2 = container.querySelector<HTMLElement>('#rps-score-p2');
   const actionError = container.querySelector<HTMLElement>('#rps-action-error');
+  container.querySelector<HTMLElement>('.rps-card')?.classList.toggle(
+    'rps-phase-choosing',
+    state.status === 'active' && state.phase === 'choosing',
+  );
 
 
   if (roundBadge) roundBadge.textContent = `Round ${state.round} · Best of ${state.best_of}`;
@@ -248,6 +252,10 @@ function renderChoices(
 ): void {
   const area = container.querySelector<HTMLElement>('#rps-choice-area');
   if (!area) return;
+  if (state.status === 'completed') {
+    area.innerHTML = '';
+    return;
+  }
   const playerId = context.playerId ?? '';
   const canChoose =
     context.connectionStatus === 'connected'
