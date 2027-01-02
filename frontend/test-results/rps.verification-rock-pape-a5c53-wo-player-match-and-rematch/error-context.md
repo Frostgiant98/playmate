@@ -1,0 +1,51 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - link "Playmate library" [ref=e5] [cursor=pointer]:
+      - /url: /
+      - generic [ref=e6] [cursor=pointer]: P
+      - generic [ref=e7] [cursor=pointer]: Playmate
+    - button "Switch theme" [ref=e9] [cursor=pointer]: ☾
+  - main [ref=e10]:
+    - generic [ref=e11]:
+      - generic [ref=e12]:
+        - link "Leave game and return to library" [ref=e13] [cursor=pointer]:
+          - /url: /
+          - text: ←
+        - generic [ref=e14]:
+          - generic [ref=e15]: realtime
+          - heading "Rock Paper Scissors" [level=1] [ref=e16]
+        - generic [ref=e17]: Live
+      - generic [ref=e20]:
+        - generic [ref=e21]:
+          - generic [ref=e22]: Round 2 · Best of 3
+          - button "Mute sounds" [ref=e23] [cursor=pointer]: Sound on
+        - generic [ref=e24]:
+          - generic [ref=e25]:
+            - generic [ref=e26]: R
+            - generic [ref=e27]:
+              - strong [ref=e28]: RockAlice
+              - generic [ref=e29]: (You)
+            - generic [ref=e30]: 0 / 2
+          - generic [ref=e31]:
+            - strong [ref=e32]: "1"
+            - generic [ref=e33]: ":"
+            - strong [ref=e34]: "0"
+          - generic [ref=e35]:
+            - generic [ref=e36]: S
+            - strong [ref=e38]: ScissorsBob
+            - generic [ref=e39]: 0 / 2
+        - paragraph [ref=e40]: Choice submitted — waiting for opponent
+        - generic [ref=e44]:
+          - button "● Rock" [disabled] [ref=e45]:
+            - generic [ref=e46]: ●
+            - strong [ref=e47]: Rock
+          - button "▤ Paper" [disabled] [ref=e48]:
+            - generic [ref=e49]: ▤
+            - strong [ref=e50]: Paper
+          - button "✂ Scissors" [disabled] [ref=e51]:
+            - generic [ref=e52]: ✂
+            - strong [ref=e53]: Scissors
+```

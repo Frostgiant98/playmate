@@ -13,13 +13,14 @@ export interface GameContext {
   inviteCode?: string;
   playerId?: string;
   room?: RoomData;
-  gameState?: Record<string, unknown> | null;
+  gameState?: unknown | null;
   connectedPlayerIds?: ReadonlySet<string>;
   connectionStatus?: string;
   actionError?: string | null;
   rematchNotice?: string | null;
   pendingRematch?: boolean;
-  sendMove?: (move: Record<string, unknown>) => void;
+  pendingMoveIds?: readonly string[];
+  sendMove?: (move: Record<string, unknown>) => string | undefined;
   requestRematch?: (bestOf?: 3 | 5) => void;
   acceptRematch?: (bestOf?: 3 | 5) => void;
   declineRematch?: () => void;

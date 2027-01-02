@@ -35,6 +35,10 @@ test('rock-paper-scissors two-player match and rematch', async ({ browser }) => 
   await p1.waitForSelector('[data-rps-choice="rock"]');
   await p1.click('[data-rps-choice="rock"]');
   await p2.waitForSelector('[data-rps-choice="scissors"]');
+  await p2.waitForFunction(() => {
+    const button = document.querySelector('[data-rps-choice="scissors"]');
+    return button && !button.disabled;
+  });
   await p2.click('[data-rps-choice="scissors"]');
 
   await p1.waitForFunction(() => document.body.innerText.includes('Match victory'));

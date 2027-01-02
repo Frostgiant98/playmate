@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test two-player.verification.spec.cjs rps.verification.spec.cjs c4.verification.spec.cjs phase2e.verification.spec.cjs --workers=1"
+    "test:e2e": "playwright test two-player.verification.spec.cjs rps.verification.spec.cjs c4.verification.spec.cjs phase2e.verification.spec.cjs phase2f.verification.spec.cjs --workers=1"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

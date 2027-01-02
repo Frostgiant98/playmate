@@ -2,6 +2,11 @@ import { GameAudio } from '../../phaser/audio';
 import { createManagedPhaserGame, type ManagedPhaserGame } from '../../phaser/createGame';
 import { escapeHtml } from '../../utils/html';
 import type { GameContext, GameModule } from '../types';
+import {
+  clearMoveTiming,
+  createMoveTiming,
+  markMoveTiming,
+} from '../../services/inputPerformance';
 
 type RpsChoice = 'rock' | 'paper' | 'scissors';
 
@@ -32,6 +37,7 @@ let managedGame: ManagedPhaserGame | null = null;
 let sceneApi: { updateState: (context: GameContext) => void } | null = null;
 let creationPromise: Promise<void> | null = null;
 let pendingChoice: RpsChoice | null = null;
+let pendingMoveId: string | null = null;
 let lastRevealSignature = '';
 const audio = new GameAudio();
 let rpsMuted = window.localStorage.getItem('playmate_rps_muted') === '1';
@@ -39,10 +45,37 @@ audio.setMuted(rpsMuted);
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
-  const state = context.gameState as RpsState | null | undefined;
+  let state = context.gameState as RpsState | null | undefined;
   if (!state || !context.room) {
     container.innerHTML = '<section class="card"><p class="muted">Waiting for match to start…</p></section>';
     return;
+  }
+
+  if (context.actionError && pendingChoice) {
+    if (pendingMoveId) clearMoveTiming(pendingMoveId);
+    pendingMoveId = null;
+    pendingChoice = null;
+  }
+  if (
+    pendingChoice
+    && state.submitted.includes(context.playerId ?? '')
+  ) {
+    if (pendingMoveId) clearMoveTiming(pendingMoveId);
+    pendingMoveId = null;
+    pendingChoice = null;
+  }
+  if (pendingChoice && state.phase === 'choosing') {
+    const submitted = state.submitted.includes(context.playerId ?? '')
+      ? state.submitted
+      : [...state.submitted, context.playerId ?? ''];
+    state = {
+      ...state,
+      submitted,
+      revealed_choices: {
+        ...state.revealed_choices,
+        ...(context.playerId ? { [context.playerId]: pendingChoice } : {}),
+      },
+    };
   }
 
   if (rootEl !== container || !container.querySelector('#rps-status')) {
@@ -50,8 +83,9 @@ function render(container: HTMLElement, context: GameContext): void {
     mountShell(container, context, state);
   }
 
-  updateShell(container, context, state);
-  sceneApi?.updateState(context);
+  const renderedContext = { ...context, gameState: state };
+  updateShell(container, renderedContext, state);
+  sceneApi?.updateState(renderedContext);
 
   if (!managedGame && !creationPromise) {
     creationPromise = ensurePhaserGame(container, context).finally(() => {
@@ -146,9 +180,6 @@ function updateShell(
   const score2 = container.querySelector<HTMLElement>('#rps-score-p2');
   const actionError = container.querySelector<HTMLElement>('#rps-action-error');
 
-  if (state.phase === 'choosing' && state.move_count === 0) {
-    pendingChoice = null;
-  }
 
   if (roundBadge) roundBadge.textContent = `Round ${state.round} · Best of ${state.best_of}`;
   if (score1) score1.textContent = String(state.scores[p1?.id ?? ''] ?? 0);
@@ -255,8 +286,13 @@ function renderChoices(
       if (!canChoose) return;
       audio.activate();
       audio.play('move');
+      const moveId = latestContext?.sendMove?.({ choice });
+      if (!moveId) return;
+      createMoveTiming(moveId);
+      markMoveTiming(moveId, 'visibleFeedbackAt');
+      markMoveTiming(moveId, 'sentAt');
       pendingChoice = choice;
-      latestContext?.sendMove?.({ choice });
+      pendingMoveId = moveId;
       updateChoiceButtons(area, choice);
     });
   });

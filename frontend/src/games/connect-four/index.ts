@@ -2,6 +2,11 @@ import { GameAudio } from '../../phaser/audio';
 import { createManagedPhaserGame, type ManagedPhaserGame } from '../../phaser/createGame';
 import { escapeHtml } from '../../utils/html';
 import type { GameContext, GameModule } from '../types';
+import {
+  clearMoveTiming,
+  createMoveTiming,
+  markMoveTiming,
+} from '../../services/inputPerformance';
 
 interface ConnectFourState {
   round: number;
@@ -29,16 +34,71 @@ let managedGame: ManagedPhaserGame | null = null;
 let sceneApi: { updateState: (context: GameContext) => void } | null = null;
 let creationPromise: Promise<void> | null = null;
 let lastSoundSignature = '';
+let optimisticColumn: number | null = null;
+let optimisticMoveId: string | null = null;
 let c4Muted = window.localStorage.getItem('playmate_c4_muted') === '1';
 const audio = new GameAudio();
 audio.setMuted(c4Muted);
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
-  const state = context.gameState as ConnectFourState | null | undefined;
+  let state = context.gameState as ConnectFourState | null | undefined;
   if (!state || !context.room) {
     container.innerHTML = '<section class="card"><p class="muted">Waiting for game to start…</p></section>';
     return;
+  }
+
+  if (context.actionError && optimisticMoveId) {
+    clearMoveTiming(optimisticMoveId);
+    optimisticMoveId = null;
+    optimisticColumn = null;
+  }
+
+  if (optimisticColumn !== null) {
+    if (
+      state.last_move?.column === optimisticColumn
+      && state.last_move.player_id === context.playerId
+      && optimisticMoveId
+    ) {
+      markMoveTiming(optimisticMoveId, 'reconciledAt');
+      clearMoveTiming(optimisticMoveId);
+      optimisticMoveId = null;
+      optimisticColumn = null;
+    } else {
+      let row = -1;
+      for (let candidate = 5; candidate >= 0; candidate -= 1) {
+        const index = candidate * 7 + optimisticColumn;
+        if (state.board[index] === null) {
+          if (row === -1) row = candidate;
+          break;
+        }
+      }
+      const mark = state.marks[context.playerId ?? ''] as 'red' | 'yellow' | undefined;
+      if (row >= 0 && mark) {
+        const index = row * 7 + optimisticColumn;
+        if (state.board[index] === null) {
+          const board = [...state.board];
+          board[index] = mark;
+          state = {
+            ...state,
+            board,
+            last_move: {
+              row,
+              column: optimisticColumn,
+              index,
+              mark,
+              player_id: context.playerId ?? '',
+            },
+            move_count: state.move_count + 1,
+          };
+        } else if (optimisticMoveId) {
+          markMoveTiming(optimisticMoveId, 'reconciledAt');
+          clearMoveTiming(optimisticMoveId);
+          optimisticMoveId = null;
+          optimisticColumn = null;
+        }
+      }
+    }
   }
 
   if (rootEl !== container || !container.querySelector('#c4-status')) {
@@ -46,8 +106,9 @@ function render(container: HTMLElement, context: GameContext): void {
     mountShell(container, context, state);
   }
 
-  updateShell(container, context, state);
-  sceneApi?.updateState(context);
+  const renderedContext = { ...context, gameState: state };
+  updateShell(container, renderedContext, state);
+  sceneApi?.updateState(renderedContext);
 
   if (!managedGame && !creationPromise) {
     creationPromise = ensurePhaserGame(container, context).finally(() => {
@@ -244,7 +305,16 @@ function submitColumn(container: HTMLElement, column: number): void {
   });
   audio.activate();
   audio.play('move');
-  latestContext?.sendMove?.({ column });
+  optimisticColumn = column;
+  const moveId = latestContext?.sendMove?.({ column });
+  if (!moveId) {
+    optimisticColumn = null;
+    return;
+  }
+  optimisticMoveId = moveId;
+  createMoveTiming(moveId);
+  markMoveTiming(moveId, 'visibleFeedbackAt');
+  markMoveTiming(moveId, 'sentAt');
 }
 
 function renderRematch(

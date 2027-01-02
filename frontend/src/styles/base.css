@@ -1062,6 +1062,32 @@ body {
   cursor: default;
 }
 
+.ttt-optimistic-cell {
+  background: rgba(129, 140, 248, 0.16) !important;
+  box-shadow: inset 0 0 0 3px rgba(129, 140, 248, 0.28);
+  transform: scale(0.96);
+}
+
+.ttt-optimistic-cell::before {
+  content: attr(data-optimistic);
+  color: #818cf8;
+  font-size: clamp(2.25rem, 12vw, 4.25rem);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.c4-column-selected::after {
+  content: '';
+  width: clamp(28px, 8vw, 44px);
+  height: clamp(28px, 8vw, 44px);
+  margin: auto;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 4px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 6px 16px rgba(239, 68, 68, 0.25);
+  opacity: 0.95;
+}
+
 @media (max-width: 600px) {
   .c4-players {
     gap: 0.45rem;

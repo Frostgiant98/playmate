@@ -113,6 +113,7 @@ export function renderWaitingRoomView(
           actionError: snapshot.actionError,
           rematchNotice: snapshot.rematchNotice,
           pendingRematch: snapshot.pendingRematch,
+          pendingMoveIds: snapshot.pendingMoveIds,
           sendMove: (move) => controller?.sendMove(move),
           requestRematch: (bestOf) => controller?.requestRematch(bestOf),
           acceptRematch: (bestOf) => controller?.acceptRematch(bestOf),
@@ -143,6 +144,7 @@ export function renderWaitingRoomView(
               actionError: latest.actionError,
               rematchNotice: latest.rematchNotice,
               pendingRematch: latest.pendingRematch,
+              pendingMoveIds: latest.pendingMoveIds,
             });
           }
         });

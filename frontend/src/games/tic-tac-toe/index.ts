@@ -3,6 +3,11 @@ import { tweenInScale } from '../../phaser/animations';
 import { createManagedPhaserGame, type ManagedPhaserGame } from '../../phaser/createGame';
 import { escapeHtml } from '../../utils/html';
 import type { GameContext, GameModule } from '../types';
+import {
+  clearMoveTiming,
+  createMoveTiming,
+  markMoveTiming,
+} from '../../services/inputPerformance';
 
 interface TicTacToeState {
   round: number;
@@ -30,12 +35,14 @@ let shellSignature = '';
 const audio = new GameAudio();
 let lastSoundSignature = '';
 let lastRound = 1;
+let optimisticCell: number | null = null;
+let optimisticMoveId: string | null = null;
 const storedMute = window.localStorage.getItem('playmate_ttt_muted') === '1';
 audio.setMuted(storedMute);
 
 function render(container: HTMLElement, context: GameContext): void {
   latestContext = context;
-  const state = context.gameState as TicTacToeState | null | undefined;
+  let state = context.gameState as TicTacToeState | null | undefined;
   const room = context.room;
 
   if (!state || !room) {
@@ -50,13 +57,44 @@ function render(container: HTMLElement, context: GameContext): void {
     return;
   }
 
+  if (context.actionError && optimisticMoveId) {
+    optimisticCell = null;
+    clearMoveTiming(optimisticMoveId);
+    optimisticMoveId = null;
+  }
+  if (optimisticCell !== null) {
+    const mark = state.marks[context.playerId ?? ''] as 'X' | 'O' | undefined;
+    if (state.board[optimisticCell] === null) {
+      const board = [...state.board];
+      board[optimisticCell] = mark ?? null;
+      state = {
+        ...state,
+        board,
+        last_move: mark
+          ? {
+              cell: optimisticCell,
+              mark,
+              player_id: context.playerId ?? '',
+            }
+          : state.last_move,
+        move_count: state.move_count + 1,
+      };
+    } else if (optimisticMoveId) {
+      markMoveTiming(optimisticMoveId, 'reconciledAt');
+      clearMoveTiming(optimisticMoveId);
+      optimisticMoveId = null;
+      optimisticCell = null;
+    }
+  }
+
   if (rootEl !== container) {
     rootEl = container;
     mountShell(container, context, state);
   }
 
-  updateShell(container, context, state);
-  sceneApi?.updateState(context);
+  const renderedContext = { ...context, gameState: state };
+  updateShell(container, renderedContext, state);
+  sceneApi?.updateState(renderedContext);
 
   if (!managedGame && !creationPromise) {
     creationPromise = ensurePhaserGame(container, context).finally(() => {
@@ -121,7 +159,39 @@ function mountShell(
     button.addEventListener('click', () => {
       const cell = Number(button.dataset.cell);
       if (Number.isInteger(cell)) {
-        latestContext?.sendMove?.({ cell });
+        const context = latestContext;
+        const state = context?.gameState as TicTacToeState | null | undefined;
+        if (
+          !context
+          || !state
+          || state.status !== 'active'
+          || state.turn !== context.playerId
+          || state.board[cell] !== null
+          || optimisticMoveId
+        ) return;
+        const inputReceivedAt = performance.now();
+        optimisticCell = cell;
+        button.dataset.optimistic = state.marks[context.playerId ?? ''] ?? 'X';
+        button.classList.add('ttt-optimistic-cell');
+        const visibleFeedbackAt = performance.now();
+        const moveId = context.sendMove?.({ cell });
+        if (!moveId) {
+          optimisticCell = null;
+          delete button.dataset.optimistic;
+          button.classList.remove('ttt-optimistic-cell');
+          return;
+        }
+        optimisticMoveId = moveId;
+        createMoveTiming(moveId);
+        markMoveTiming(moveId, 'visibleFeedbackAt');
+        markMoveTiming(moveId, 'sentAt');
+        (window as Window & {
+          __playmateInputMetrics?: Record<string, number>;
+        }).__playmateInputMetrics = {
+          inputReceivedAt,
+          visibleFeedbackAt,
+          sentAt: performance.now(),
+        };
       }
     });
   });
@@ -220,6 +290,14 @@ function updateShell(
     const cell = Number(button.dataset.cell);
     const occupied = state.board[cell] !== null;
     button.disabled = !isMyTurn || occupied;
+    if (optimisticCell === cell) {
+      button.dataset.optimistic =
+        state.marks[playerId] ?? 'X';
+      button.classList.add('ttt-optimistic-cell');
+    } else {
+      delete button.dataset.optimistic;
+      button.classList.remove('ttt-optimistic-cell');
+    }
   });
 
   renderRematchArea(rematchArea, context, state);
@@ -409,7 +487,24 @@ async function ensurePhaserGame(
           });
           cell.on('pointerup', () => {
             if (!this.reducedMotion) cell.setScale(1);
-            nextContext.sendMove?.({ cell: index });
+            const state = nextContext.gameState as TicTacToeState | null | undefined;
+            if (
+              !state
+              || state.status !== 'active'
+              || state.turn !== nextContext.playerId
+              || state.board[index] !== null
+              || optimisticMoveId
+            ) return;
+            optimisticCell = index;
+            const moveId = nextContext.sendMove?.({ cell: index });
+            if (!moveId) {
+              optimisticCell = null;
+              return;
+            }
+            optimisticMoveId = moveId;
+            createMoveTiming(moveId);
+            markMoveTiming(moveId, 'visibleFeedbackAt');
+            markMoveTiming(moveId, 'sentAt');
           });
         }
 

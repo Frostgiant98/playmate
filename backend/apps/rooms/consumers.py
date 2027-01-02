@@ -264,8 +264,11 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
     def _process_move(
         self, content: dict
     ) -> tuple[list[dict], dict | None]:
+        move_id = content.get('move_id')
+        move_id = move_id if isinstance(move_id, str) and len(move_id) <= 128 else None
+
         if self.room is None or self.player is None:
-            return [], {'type': 'error', 'error': 'unauthorized'}
+            return [], {'type': 'error', 'error': 'unauthorized', 'move_id': move_id}
 
         with transaction.atomic():
             room = (
@@ -274,17 +277,17 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                 .first()
             )
             if room is None or room.mark_expired_if_needed():
-                return [], {'type': 'error', 'error': 'room_unavailable'}
+                return [], {'type': 'error', 'error': 'room_unavailable', 'move_id': move_id}
 
             if not room.has_player(self.player.id):
-                return [], {'type': 'error', 'error': 'forbidden'}
+                return [], {'type': 'error', 'error': 'forbidden', 'move_id': move_id}
 
             if not room.game_state:
-                return [], {'type': 'error', 'error': 'game_not_started'}
+                return [], {'type': 'error', 'error': 'game_not_started', 'move_id': move_id}
 
             engine = game_registry.get(room.game_slug)
             if engine is None:
-                return [], {'type': 'error', 'error': 'unknown_game'}
+                return [], {'type': 'error', 'error': 'unknown_game', 'move_id': move_id}
 
             try:
                 new_state = engine.apply_move(
@@ -295,6 +298,7 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                     'type': 'error',
                     'error': 'invalid_move',
                     'detail': str(exc),
+                    'move_id': move_id,
                 }
 
             now = timezone.now()
@@ -310,7 +314,12 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
 
         events = [
             {
+                'type': 'move.accepted',
+                'move_id': move_id,
+            },
+            {
                 'type': 'game.updated',
+                'move_id': move_id,
                 'room': room_dict,
                 'game_state': new_state,
             }
@@ -319,6 +328,7 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
             events.append(
                 {
                     'type': 'game.completed',
+                    'move_id': move_id,
                     'room': room_dict,
                     'game_state': new_state,
                 }

@@ -1,6 +1,7 @@
 import { ApiError, fetchRoom, type RoomData } from '../services/api';
 import { saveRecentRoom } from '../services/recentGames';
 import { ReconnectingSocket } from '../services/ws';
+import { markMoveTiming } from '../services/inputPerformance';
 
 export type ConnectionStatus =
   | 'connecting'
@@ -19,6 +20,7 @@ export interface RoomSessionSnapshot {
   actionError: string | null;
   rematchNotice: string | null;
   pendingMoveCount: number | null;
+  pendingMoveIds: readonly string[];
   pendingRematch: boolean;
 }
 
@@ -46,6 +48,8 @@ export class RoomSessionController {
   private actionError: string | null = null;
   private rematchNotice: string | null = null;
   private pendingMoveCount: number | null = null;
+  private pendingMoveIds = new Set<string>();
+  private pendingMoves = new Map<string, Record<string, unknown>>();
   private pendingRematch = false;
   private readonly onVisibilityChange = () => {
     if (this.destroyed || document.visibilityState !== 'visible') return;
@@ -103,6 +107,7 @@ export class RoomSessionController {
       actionError: this.actionError,
       rematchNotice: this.rematchNotice,
       pendingMoveCount: this.pendingMoveCount,
+      pendingMoveIds: Array.from(this.pendingMoveIds),
       pendingRematch: this.pendingRematch,
     };
   }
@@ -127,7 +132,22 @@ export class RoomSessionController {
         this.emit();
 
         if (isReconnect) {
-          void this.refreshRoomState();
+          void this.refreshRoomState().finally(() => {
+            const room = this.room;
+            const round = room?.game_state?.round;
+            const moveNumber =
+              typeof room?.game_state?.move_count === 'number'
+                ? room.game_state.move_count
+                : undefined;
+            for (const [moveId, payload] of this.pendingMoves) {
+              this.socket?.sendJson({
+                ...payload,
+                move_id: moveId,
+                round,
+                move_number: moveNumber,
+              });
+            }
+          });
         }
       },
       onMessage: (data) => {
@@ -185,11 +205,11 @@ export class RoomSessionController {
     this.socket?.sendJson({ type: 'ping' });
   }
 
-  sendMove(move: Record<string, unknown>): void {
+  sendMove(move: Record<string, unknown>): string | undefined {
     if (this.connectionStatus !== 'connected') {
       this.actionError = 'Reconnecting… please wait a moment.';
       this.emit();
-      return;
+      return undefined;
     }
 
     const gameState = this.room?.game_state;
@@ -202,7 +222,7 @@ export class RoomSessionController {
       currentMoveCount !== null &&
       this.pendingMoveCount === currentMoveCount
     ) {
-      return;
+      return undefined;
     }
 
     this.actionError = null;
@@ -210,17 +230,29 @@ export class RoomSessionController {
       this.pendingMoveCount = currentMoveCount;
     }
 
-    const sent = this.socket?.sendJson({
+    const moveId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    this.pendingMoveIds.add(moveId);
+    const payload: Record<string, unknown> = {
       type: 'game.move',
+      move_id: moveId,
       round: gameState?.round,
       move_number: currentMoveCount ?? undefined,
       ...move,
-    });
+    };
+    this.pendingMoves.set(moveId, payload);
+    const sent = this.socket?.sendJson(payload);
     if (!sent) {
       this.pendingMoveCount = null;
+      this.pendingMoveIds.delete(moveId);
+      this.pendingMoves.delete(moveId);
       this.actionError = 'Not connected to room.';
+      this.emit();
+      return undefined;
     }
-    this.emit();
+    return moveId;
   }
 
   requestRematch(bestOf?: 3 | 5): void {
@@ -271,6 +303,30 @@ export class RoomSessionController {
     if (!data || typeof data !== 'object') return;
     const msg = data as Record<string, unknown>;
     const type = msg.type;
+    const moveId =
+      typeof msg.move_id === 'string' ? msg.move_id : null;
+
+    if (type === 'move.accepted' && moveId) {
+      this.pendingMoveIds.delete(moveId);
+      this.pendingMoves.delete(moveId);
+      markMoveTiming(moveId, 'acknowledgedAt');
+      this.pendingMoveCount = null;
+      this.emit();
+      return;
+    }
+
+    if (type === 'move.rejected' && moveId) {
+      this.pendingMoveIds.delete(moveId);
+      this.pendingMoves.delete(moveId);
+      this.pendingMoveCount = null;
+      this.actionError =
+        typeof msg.detail === 'string'
+          ? msg.detail
+          : 'Move could not be accepted.';
+      void this.refreshRoomState();
+      this.emit();
+      return;
+    }
 
     if (type === 'pong') {
       this.lastPongAt = Date.now();
@@ -280,6 +336,10 @@ export class RoomSessionController {
 
     if (type === 'error') {
       this.pendingMoveCount = null;
+      if (typeof msg.move_id === 'string') {
+        this.pendingMoveIds.delete(msg.move_id);
+        this.pendingMoves.delete(msg.move_id);
+      }
       this.pendingRematch = false;
       this.actionError =
         typeof msg.detail === 'string'
@@ -325,6 +385,10 @@ export class RoomSessionController {
       type === 'game.completed'
     ) {
       this.pendingMoveCount = null;
+      if (typeof msg.move_id === 'string') {
+        this.pendingMoveIds.delete(msg.move_id);
+        this.pendingMoves.delete(msg.move_id);
+      }
       this.actionError = null;
       if (type === 'game.started') {
         this.rematchNotice = null;

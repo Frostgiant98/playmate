@@ -311,8 +311,14 @@ class RoomWebSocketTests(TransactionTestCase):
         # Play P1(0), P2(3), P1(1), P2(4)
         for comm, cell in ((comm1, 0), (comm2, 3), (comm1, 1), (comm2, 4)):
             await comm.send_json_to({'type': 'game.move', 'cell': cell})
-            u1 = await comm1.receive_json_from(timeout=10)
-            u2 = await comm2.receive_json_from(timeout=10)
+            ack1 = await comm1.receive_json_from(timeout=10)
+            if ack1['type'] == 'move.accepted':
+                ack1 = await comm1.receive_json_from(timeout=10)
+            ack2 = await comm2.receive_json_from(timeout=10)
+            if ack2['type'] == 'move.accepted':
+                ack2 = await comm2.receive_json_from(timeout=10)
+            u1 = ack1
+            u2 = ack2
             self.assertEqual(u1['type'], 'game.updated')
             self.assertEqual(u2['game_state']['board'][cell], u1['game_state']['board'][cell])
 
@@ -332,8 +338,12 @@ class RoomWebSocketTests(TransactionTestCase):
 
         # Winning move by P1 at cell 2
         await comm1.send_json_to({'type': 'game.move', 'cell': 2})
-        await comm1.receive_json_from(timeout=10)  # game.updated
-        await comm2_re.receive_json_from(timeout=10)  # game.updated
+        u1 = await comm1.receive_json_from(timeout=10)
+        if u1['type'] == 'move.accepted':
+            u1 = await comm1.receive_json_from(timeout=10)
+        u2 = await comm2_re.receive_json_from(timeout=10)
+        if u2['type'] == 'move.accepted':
+            u2 = await comm2_re.receive_json_from(timeout=10)
         comp1 = await comm1.receive_json_from(timeout=10)
         comp2 = await comm2_re.receive_json_from(timeout=10)
         self.assertEqual(comp1['type'], 'game.completed')
